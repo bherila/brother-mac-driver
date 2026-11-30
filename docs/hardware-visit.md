@@ -1,5 +1,8 @@
 # First session with a real printer
 
+For the HL-2140 there is a shorter checklist of its own, [hl2140-session.md](hl2140-session.md)
+(`CHECKLIST-HL-2140.md` in the kit). This one is written for the colour models.
+
 Everything here is built by `scripts/make-visit-kit.sh` into `build/visit-kit/`. The point is to
 leave with every open question answered, because the printer may not be reachable again soon.
 Work from the top; each step says what it decides. Write results into the table at the end.
@@ -78,6 +81,7 @@ text** (`PCL XL error … Operator: … Position: …`); copy it into the table.
 | `10-manual-feed` | manual feed slot | Does it wait for a sheet in the manual slot? (Feed one.) |
 | `20-hl2140-baseline` | HL-2140 only: calibration page | Does the mono format print? |
 | `21-hl2140-toner-save` | HL-2140 only: toner save on | Visibly lighter than 20? |
+| `22`–`24` | HL-2140 only: tray 1, manual feed, ten pages | See `CHECKLIST-HL-2140.md` |
 
 If 01 prints correctly, 02 and 03 can be skipped.
 

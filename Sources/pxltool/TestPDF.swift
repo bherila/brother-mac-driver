@@ -4,20 +4,32 @@ import CoreText
 import Foundation
 
 extension PxlTool {
-    /// `pxltool testpdf --out <file> [--size NAME] [--pages N] [--gray yes]`
+    /// `pxltool testpdf --out <file> [--size NAME] [--pages N] [--gray yes] [--model NAME]`
     ///
     /// A calibration page: a frame on the imageable-area boundary with quarter-inch ticks (to
     /// measure real margins with a ruler), colour bars, a gray ramp, hairlines and text. With
     /// `--gray yes` nothing coloured is drawn, which exercises the driver's neutral-page path.
+    /// `--model` draws the frame on that model's margins rather than the size's; without it, a
+    /// page for the HL-2140 (8 pt sides, 16 pt top) would carry a frame at 12 pt and measure nothing.
     static func testPDF(_ arguments: [String]) throws {
         var options = Options()
-        try options.parse(arguments, allowed: ["--out", "--size", "--pages", "--gray"])
+        try options.parse(arguments, allowed: ["--out", "--size", "--pages", "--gray", "--model"])
         guard options.path == nil, let path = options.values["--out"] else {
-            throw ToolError.message("usage: pxltool testpdf --out <file> [--size NAME] [--pages N] [--gray yes]")
+            throw ToolError.message(
+                "usage: pxltool testpdf --out <file> [--size NAME] [--pages N] [--gray yes] [--model NAME]")
         }
         let sizeName = options.values["--size"] ?? "Letter"
         guard let size = MediaSize.named(sizeName) else {
             throw ToolError.message("unknown size '\(sizeName)'; known: \(MediaSize.all.map(\.ppdName).joined(separator: ", "))")
+        }
+        var margins = PrinterModel.Margins(
+            left: size.marginPoints, bottom: size.marginPoints, right: size.marginPoints, top: size.marginPoints)
+        if let name = options.values["--model"] {
+            guard let model = PrinterModel.named(name) else {
+                let known = PrinterModel.all.map(\.name).joined(separator: ", ")
+                throw ToolError.message("unknown model '\(name)'; known: \(known)")
+            }
+            margins = model.margins(for: size)
         }
         let pageCount = try options.integer("--pages") ?? 1
         let grayOnly = options.values["--gray"] == "yes"
@@ -28,15 +40,25 @@ extension PxlTool {
         }
         for page in 1...pageCount {
             context.beginPDFPage(nil)
-            drawCalibrationPage(context, size: size, page: page, of: pageCount, grayOnly: grayOnly)
+            drawCalibrationPage(context, size: size, margins: margins, page: page, of: pageCount, grayOnly: grayOnly)
             context.endPDFPage()
         }
         context.closePDF()
     }
 
-    private static func drawCalibrationPage(_ context: CGContext, size: MediaSize, page: Int, of pageCount: Int, grayOnly: Bool) {
-        let margin = size.marginPoints
-        let frame = CGRect(x: 0, y: 0, width: size.widthPoints, height: size.heightPoints).insetBy(dx: margin, dy: margin)
+    private static func drawCalibrationPage(
+        _ context: CGContext, size: MediaSize, margins: PrinterModel.Margins, page: Int, of pageCount: Int,
+        grayOnly: Bool
+    ) {
+        let frame = CGRect(
+            x: margins.left, y: margins.bottom,
+            width: size.widthPoints - margins.left - margins.right,
+            height: size.heightPoints - margins.bottom - margins.top)
+        let uniform = [margins.bottom, margins.right, margins.top].allSatisfy { $0 == margins.left }
+        let marginText = uniform
+            ? "\(Int(margins.left)) pt margin"
+            : "margins \(Int(margins.left)) pt left, \(Int(margins.right)) right, "
+                + "\(Int(margins.top)) top, \(Int(margins.bottom)) bottom"
 
         // Imageable-area frame with a tick every quarter inch, longer on the inch.
         context.setStrokeColor(gray: 0, alpha: 1)
@@ -68,7 +90,7 @@ extension PxlTool {
         draw(
             "\(size.displayName)  \(Int(size.widthPoints)) x \(Int(size.heightPoints)) pt   page \(page) of \(pageCount)"
                 + (pageCount > 1 ? (page.isMultiple(of: 2) ? "   (back)" : "   (front)") : "")
-                + "   frame = \(Int(margin)) pt margin, ticks = 1/4 in",
+                + "   frame = \(marginText), ticks = 1/4 in",
             at: CGPoint(x: content.minX, y: cursor), size: 8, in: context)
 
         let barHeight = min(60, content.height / 8)

@@ -10,6 +10,13 @@ public struct PrinterModel: Sendable, Equatable {
     /// Unprintable border in points.
     public struct Margins: Sendable, Equatable {
         public var left: Double, bottom: Double, right: Double, top: Double
+
+        public init(left: Double, bottom: Double, right: Double, top: Double) {
+            self.left = left
+            self.bottom = bottom
+            self.right = right
+            self.top = top
+        }
     }
 
     /// Model name exactly as the printer reports it in its IEEE-1284 device ID (`MDL:`), e.g. `MFC-9330CDW`.
@@ -63,6 +70,14 @@ extension PrinterModel {
             mediaNames: ["A4", "Letter", "Legal", "Executive", "A5", "A6", "B5", "B6", "EnvDL", "EnvC5", "EnvMonarch"],
             margins: Margins(left: 8, bottom: 8, right: 8, top: 16), pagesPerMinute: 22, verified: false),
     ]
+
+    /// The unprintable margins this driver assumes for `size` on this model: the model's own if it
+    /// has them, otherwise the size's. The PPD's ImageableArea and the calibration page's frame both
+    /// come from here, so the frame is drawn exactly where the driver thinks the printable area ends.
+    public func margins(for size: MediaSize) -> Margins {
+        let uniform = size.marginPoints
+        return margins ?? Margins(left: uniform, bottom: uniform, right: uniform, top: uniform)
+    }
 
     /// Looks a model up by its name, ignoring case and a trailing " series".
     public static func named(_ name: String) -> PrinterModel? {

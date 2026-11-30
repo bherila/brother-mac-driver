@@ -87,8 +87,7 @@ public enum PPDGenerator {
 
         out += "*DefaultImageableArea: Letter"
         for size in sizes {
-            let margins = model.margins ?? PrinterModel.Margins(
-                left: size.marginPoints, bottom: size.marginPoints, right: size.marginPoints, top: size.marginPoints)
+            let margins = model.margins(for: size)
             out += "*ImageableArea \(size.ppdName)/\(ascii(size.displayName)): "
                 + "\"\(number(margins.left)) \(number(margins.bottom)) "
                 + "\(number(size.widthPoints - margins.right)) \(number(size.heightPoints - margins.top))\""
