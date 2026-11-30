@@ -117,13 +117,28 @@ jobs:
           MODEL=MFC-9330CDW scripts/test-queue.sh -o Duplex=DuplexNoTumble -o InputSlot=Tray1
           MODEL=HL-2140-series scripts/test-queue.sh -o BRTonerSaveMode=ON -o PageSize=A4
 
+      # Every path the installer put down, checked present first so the absence afterwards means
+      # something: the filter tree and one PPD per generated model, not just the first model's. (An
+      # empty ppds directory leaves the glob unexpanded, which then fails the presence check.)
       - name: Uninstall
         run: |
+          ppd_dir=/Library/Printers/PPDs/Contents/Resources
+          paths=(/Library/Printers/BrotherOSS)
+          for ppd in "$RUNNER_TEMP"/ppds/Brother-*.ppd; do
+            paths+=("$ppd_dir/$(basename "$ppd").gz")
+          done
+          for path in "${paths[@]}"; do
+            if [[ ! -e "$path" ]]; then
+              echo "$path was not installed, so its removal proves nothing" >&2
+              exit 1
+            fi
+          done
           scripts/uninstall.sh
-          for path in /Library/Printers/BrotherOSS /Library/Printers/PPDs/Contents/Resources/Brother-MFC-9330CDW.ppd.gz; do
+          for path in "${paths[@]}"; do
             if [[ -e "$path" ]]; then
               echo "uninstall left $path behind" >&2
               exit 1
             fi
           done
+          echo "uninstall removed all ${#paths[@]} installed paths"
           scripts/wait-for-driver.sh absent
