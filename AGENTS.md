@@ -123,7 +123,10 @@ A change to an encoder that no check notices is a change without evidence. Add t
 `scripts/xl2hb-reference.sh` is not a check but a source of evidence: it runs Brother's own Linux
 filter as a byte-exact reference for XL2HB ([#21](https://github.com/bherila/brother-mac-driver/issues/21)),
 which is how the facts in `docs/protocol-notes.md` about that format were established. It needs a
-Linux x86 host and so is deliberately outside CI.
+Linux x86 host and so is deliberately outside CI. `scripts/xl2hb-corpus.py` drives it over a set of
+full-size synthetic pages; with `XL2HB_REFERENCE_DIR` pointing at its output, `XL2HBReferenceTests`
+re-encodes every job with the prototype in `Sources/BrotherPDL/XL2HB/` and requires Brother's bytes
+back exactly. CI only runs the fixed vectors in `XL2HBTests`, taken from the same filter.
 
 ## Conventions
 
