@@ -170,7 +170,9 @@ Details that are easy to get wrong:
 
 - Uncompressed and RLE image rows are padded with zero bytes to a multiple of 4. DeltaRow rows are
   not padded; each is prefixed with a 2-byte little-endian byte count, and the seed row is zeros at
-  the start of every ReadImage block.
+  the start of every ReadImage block. A row whose delta data would pass 65535 bytes cannot be counted (noise
+  costs about 9/8 of the row, so roughly 58,000 bytes a row — wider than any sheet offered); the
+  driver sends that band as RLE instead, which protocol class 2.1 also allows.
 - MediaSize code 12 ("eB5Envelope") is ISO B5, 176 × 250 mm. Code 13 ("eB5Paper") is JIS B5 again.
 - A page's gray-or-colour decision is made once for the whole page. Mixing gray and RGB images on
   one page risks a visible seam where neutral content changes from black toner to composite black.

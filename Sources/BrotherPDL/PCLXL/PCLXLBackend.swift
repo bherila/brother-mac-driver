@@ -195,29 +195,37 @@ public struct PCLXLBackend: PDLBackend {
 
         let bytesPerRow = band.format.bytesPerRow(width: band.width)
         compressed.removeAll(keepingCapacity: true)
+        var compression = options.compression
         band.pixels.withUnsafeBytes { pixels in
-            switch options.compression {
-            case .rle:
+            func row(_ index: Int) -> UnsafeRawBufferPointer {
+                UnsafeRawBufferPointer(rebasing: pixels[index * bytesPerRow..<(index + 1) * bytesPerRow])
+            }
+            if compression == .deltaRow {
+                var delta = PCLXLDeltaRow(bytesPerRow: bytesPerRow)
+                for index in 0..<band.height {
+                    // A row whose delta outgrows its 2-byte count: the band goes out as RLE,
+                    // which protocol class 2.1 allows as well, rather than as a corrupt image.
+                    if !delta.encode(row: row(index), into: &compressed) {
+                        compression = .rle
+                        compressed.removeAll(keepingCapacity: true)
+                        break
+                    }
+                }
+            }
+            if compression == .rle {
                 let padding = [UInt8](repeating: 0, count: -bytesPerRow & 3)
-                for row in 0..<band.height {
-                    let bytes = UnsafeRawBufferPointer(rebasing: pixels[row * bytesPerRow..<(row + 1) * bytesPerRow])
-                    PCLXLRLE.encode(bytes, into: &compressed)
+                for index in 0..<band.height {
+                    PCLXLRLE.encode(row(index), into: &compressed)
                     if !padding.isEmpty {
                         padding.withUnsafeBytes { PCLXLRLE.encode($0, into: &compressed) }
                     }
-                }
-            case .deltaRow:
-                var delta = PCLXLDeltaRow(bytesPerRow: bytesPerRow)
-                for row in 0..<band.height {
-                    let bytes = UnsafeRawBufferPointer(rebasing: pixels[row * bytesPerRow..<(row + 1) * bytesPerRow])
-                    delta.encode(row: bytes, into: &compressed)
                 }
             }
         }
 
         writer.uint16(0, .startLine)
         writer.uint16(band.height, .blockHeight)
-        writer.enumeration(options.compression == .rle ? PCLXLCompressMode.rle : .deltaRow, .compressMode)
+        writer.enumeration(compression == .rle ? PCLXLCompressMode.rle : .deltaRow, .compressMode)
         writer.op(.readImage)
         writer.dataLength(compressed.count)
         try flush(to: &sink)

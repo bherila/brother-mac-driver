@@ -9,7 +9,8 @@
 /// Everything checked here is what brlaser's encoder produces, since that is the only encoder
 /// known to drive these printers. A finding means this driver has drifted from it.
 public enum BrotherMonoValidator {
-    /// Block framing limits, from `BrotherMonoBackend` and brlaser.
+    /// Block framing limits, from `BrotherMonoBackend` and brlaser. Line data must stay strictly
+    /// under `maxBlockBytes` (brlaser's `block.h`, `line_bytes_ + size < max_block_size_`).
     static let maxBlockLines = 128
     static let maxBlockBytes = 16350
 
@@ -326,9 +327,11 @@ private struct Scan {
                 "block", "block carries \(lineCount) lines, over the \(BrotherMonoValidator.maxBlockLines) "
                     + "a line count byte can safely describe", at: start)
         }
-        if dataLength > BrotherMonoValidator.maxBlockBytes {
+        // brlaser's `block::line_fits` keeps line data strictly under the limit, so a block of
+        // exactly 16350 bytes is already one brlaser would never send.
+        if dataLength >= BrotherMonoValidator.maxBlockBytes {
             error(
-                "block", "block carries \(dataLength) bytes of line data, over brlaser's "
+                "block", "block carries \(dataLength) bytes of line data; brlaser keeps it under "
                     + "\(BrotherMonoValidator.maxBlockBytes)", at: start)
         }
 
