@@ -26,8 +26,18 @@ public struct PCLXLDeltaRow: Sendable {
         seed.withUnsafeMutableBufferPointer { $0.update(repeating: 0) }
     }
 
+    /// The most delta data one row can carry: its byte count is a 2-byte field.
+    public static let maxRowLength = 0xFFFF
+
     /// Appends `row` (exactly `bytesPerRow` bytes) to `output` as count + delta data, then makes it the seed row.
-    public mutating func encode(row: UnsafeRawBufferPointer, into output: inout [UInt8]) {
+    ///
+    /// Returns false, with `output` left as it was, when the row's delta data would not fit the
+    /// 2-byte count. A row of noise costs about 9/8 of its width, so this happens from roughly
+    /// 58,000 bytes a row — wider than any sheet this driver offers, but writing the count modulo
+    /// 65536 would corrupt the image silently, so the caller has to choose another compression.
+    /// The seed row is then undefined; `reset()` before encoding with this codec again.
+    @discardableResult
+    public mutating func encode(row: UnsafeRawBufferPointer, into output: inout [UInt8]) -> Bool {
         precondition(row.count == bytesPerRow, "row must be exactly bytesPerRow bytes")
         let width = bytesPerRow
         let countIndex = output.count
@@ -60,8 +70,13 @@ public struct PCLXLDeltaRow: Sendable {
         }
 
         let length = output.count - countIndex - 2
+        guard length <= Self.maxRowLength else {
+            output.removeSubrange(countIndex...)
+            return false
+        }
         output[countIndex] = UInt8(length & 0xFF)
         output[countIndex + 1] = UInt8((length >> 8) & 0xFF)
+        return true
     }
 
     /// Decodes one ReadImage block of `rowCount` rows into `rowCount * bytesPerRow` bytes.

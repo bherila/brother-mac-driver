@@ -365,6 +365,46 @@ private func patched(_ job: [UInt8], replacing text: String, with replacement: S
         #expect(rules(findings).contains("line"), "\(findings)")
         #expect(findings.first { $0.rule == "line" }?.message.contains("into a row of 621") == true, "\(findings)")
     }
+
+    /// A block of `fullLines` whole-row substitutes on a Letter row (621 bytes), then one line that
+    /// substitutes `tail` literal bytes from the start of the row.
+    private func blockOfLineData(fullLines: Int, tail: Int) -> [UInt8] {
+        var data: [UInt8] = []
+        for _ in 0..<fullLines {
+            // One edit; substitute at offset 0, count field 7 + overflow 255 + 255 + 103 = 620,
+            // so 621 bytes follow: 1 + 1 + 3 + 621 = 626 bytes.
+            data += [0x01, 0x07, 0xFF, 0xFF, 103]
+            data += [UInt8](repeating: 0xAA, count: 621)
+        }
+        // One edit; count field 7 + one overflow byte (tail - 8) writes `tail` bytes: tail + 3.
+        data += [0x01, 0x07, UInt8(tail - 8)]
+        data += [UInt8](repeating: 0x55, count: tail)
+        var block = Array("\(data.count + 2)w".utf8)
+        block += [0x00, UInt8(fullLines + 1)]
+        return block + data
+    }
+
+    private func blockSizeFindings(_ block: [UInt8]) throws -> [PDLFinding] {
+        let job = try goodJob(height: 8)
+        let start = try #require(job.firstRange(of: Array("\u{1B}*b1030m".utf8))).upperBound
+        let end = try #require(job[start...].firstRange(of: Array("1030M".utf8))).lowerBound
+        var patchedJob = job
+        patchedJob.replaceSubrange(start..<end, with: block)
+        let findings = BrotherMonoValidator.check(job: patchedJob)
+        return findings.filter { $0.rule == "block" && $0.message.contains("bytes of line data") }
+    }
+
+    @Test func aBlockOfExactlyBrlasersLimitIsReported() throws {
+        // brlaser keeps a block's line data strictly under 16350 bytes (`block::line_fits`), so
+        // 16349 is the most it sends and 16350 is already over. 26 full lines are 16276 bytes.
+        let atLimit = blockOfLineData(fullLines: 26, tail: 71)
+        let underLimit = blockOfLineData(fullLines: 26, tail: 70)
+        #expect(atLimit.count - underLimit.count == 1)
+        let atFindings = try blockSizeFindings(atLimit)
+        #expect(atFindings.count == 1, "\(atFindings)")
+        #expect(atFindings.first?.message.contains("16350 bytes of line data") == true, "\(atFindings)")
+        #expect(try blockSizeFindings(underLimit).isEmpty)
+    }
 }
 
 // MARK: - Findings from the owner's review

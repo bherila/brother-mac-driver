@@ -177,7 +177,7 @@ private func deltaEncode(_ rows: [[UInt8]], bytesPerRow: Int) -> [UInt8] {
     var codec = PCLXLDeltaRow(bytesPerRow: bytesPerRow)
     var output: [UInt8] = []
     for row in rows {
-        row.withUnsafeBytes { codec.encode(row: $0, into: &output) }
+        #expect(row.withUnsafeBytes { codec.encode(row: $0, into: &output) })
     }
     return output
 }
@@ -236,14 +236,14 @@ private func isMalformed(_ error: PCLXLError?) -> Bool {
         var codec = PCLXLDeltaRow(bytesPerRow: 16)
         let first: [UInt8] = (0..<16).map { UInt8($0 * 7 % 256) }
         var initial: [UInt8] = []
-        first.withUnsafeBytes { codec.encode(row: $0, into: &initial) }
+        #expect(first.withUnsafeBytes { codec.encode(row: $0, into: &initial) })
 
         var noise: [UInt8] = []
-        [UInt8](repeating: 0xC3, count: 16).withUnsafeBytes { codec.encode(row: $0, into: &noise) }
+        #expect([UInt8](repeating: 0xC3, count: 16).withUnsafeBytes { codec.encode(row: $0, into: &noise) })
 
         codec.reset()
         var again: [UInt8] = []
-        first.withUnsafeBytes { codec.encode(row: $0, into: &again) }
+        #expect(first.withUnsafeBytes { codec.encode(row: $0, into: &again) })
         #expect(again == initial)
     }
 
@@ -347,7 +347,7 @@ private func isMalformed(_ error: PCLXLError?) -> Bool {
     @Test func appendsToTheExistingOutput() {
         var codec = PCLXLDeltaRow(bytesPerRow: 4)
         var output: [UInt8] = [0xEE]
-        [UInt8]([0x00, 0xFF, 0x00, 0x00]).withUnsafeBytes { codec.encode(row: $0, into: &output) }
+        #expect([UInt8]([0x00, 0xFF, 0x00, 0x00]).withUnsafeBytes { codec.encode(row: $0, into: &output) })
         #expect(output == [0xEE, 0x02, 0x00, 0x01, 0xFF])
     }
 }
