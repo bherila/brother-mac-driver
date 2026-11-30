@@ -23,6 +23,10 @@ trap 'rm -rf "$work"' EXIT
 "$pxltool" testpdf --out "$work/colour.pdf"
 "$pxltool" testpdf --out "$work/gray.pdf" --gray yes
 "$pxltool" testpdf --out "$work/two-pages.pdf" --pages 2
+# The HL-2140's pages carry its own frame (8 pt sides and bottom, 16 pt top), so that measuring the
+# sheet says whether the printer agrees with the margins this driver assumes for it.
+"$pxltool" testpdf --out "$work/hl2140.pdf" --gray yes --model HL-2140
+"$pxltool" testpdf --out "$work/hl2140-ten-pages.pdf" --gray yes --model HL-2140 --pages 10
 
 # file name | model | source PDF | job options
 jobs=(
@@ -36,8 +40,11 @@ jobs=(
     "08-duplex-short-edge.pxl|MFC-9330CDW|two-pages|Duplex=DuplexTumble"
     "09-tray-1.pxl|MFC-9330CDW|gray|InputSlot=Tray1"
     "10-manual-feed.pxl|MFC-9330CDW|gray|InputSlot=Manual"
-    "20-hl2140-baseline.prn|HL-2140-series|gray|"
-    "21-hl2140-toner-save.prn|HL-2140-series|gray|BRTonerSaveMode=ON"
+    "20-hl2140-baseline.prn|HL-2140-series|hl2140|"
+    "21-hl2140-toner-save.prn|HL-2140-series|hl2140|BRTonerSaveMode=ON"
+    "22-hl2140-tray-1.prn|HL-2140-series|hl2140|InputSlot=Tray1"
+    "23-hl2140-manual-feed.prn|HL-2140-series|hl2140|InputSlot=Manual"
+    "24-hl2140-ten-pages.prn|HL-2140-series|hl2140-ten-pages|"
 )
 
 for entry in "${jobs[@]}"; do
@@ -76,8 +83,11 @@ done
 cp "$work/colour.pdf" "$kit/calibration-colour.pdf"
 cp "$work/gray.pdf" "$kit/calibration-gray.pdf"
 cp "$work/two-pages.pdf" "$kit/calibration-two-pages.pdf"
+cp "$work/hl2140.pdf" "$kit/calibration-hl2140.pdf"
+cp "$work/hl2140-ten-pages.pdf" "$kit/calibration-hl2140-ten-pages.pdf"
 cp "$repo_root/scripts/collect-logs.sh" "$kit/collect-logs.sh"
 cp "$repo_root/docs/hardware-visit.md" "$kit/CHECKLIST.md"
+cp "$repo_root/docs/hl2140-session.md" "$kit/CHECKLIST-HL-2140.md"
 
 # Exactly the package just built: build/ may hold installers from earlier versions.
 package="$(BUILD_DIR="$bin" "$repo_root/scripts/make-pkg.sh" | sed -n 's/^built //p')"

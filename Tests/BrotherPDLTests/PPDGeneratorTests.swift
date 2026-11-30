@@ -147,3 +147,28 @@ import Testing
         #expect(sizes == ["A4", "Letter", "Legal", "Executive", "A5", "A6", "B5", "B6", "EnvDL", "EnvC5", "EnvMonarch"])
     }
 }
+
+/// The PPD's ImageableArea and the calibration page's frame (`pxltool testpdf --model`) share one
+/// rule. The HL-2140 page once carried a 12 pt frame while its PPD said 8 pt and 16 pt, so a sheet
+/// measured against it could not say whether the printer agreed with this driver.
+@Suite struct PrinterModelMarginTests {
+    @Test func aModelWithItsOwnMarginsUsesThemForEverySize() throws {
+        let model = try #require(PrinterModel.named("HL-2140"))
+        for size in model.mediaSizes {
+            #expect(model.margins(for: size) == PrinterModel.Margins(left: 8, bottom: 8, right: 8, top: 16))
+        }
+    }
+
+    @Test func aModelWithoutUsesEachSizesOwn() throws {
+        let model = try #require(PrinterModel.named("MFC-9330CDW"))
+        let letter = try #require(MediaSize.named("Letter"))
+        #expect(model.margins(for: letter) == PrinterModel.Margins(left: 12, bottom: 12, right: 12, top: 12))
+    }
+
+    @Test func thePPDsImageableAreaIsTheSameRule() throws {
+        let model = try #require(PrinterModel.named("HL-2140"))
+        let ppd = PPDGenerator.ppd(for: model)
+        // Letter is 612 x 792 pt: 8 pt in from the left and bottom, 8 from the right, 16 from the top.
+        #expect(ppd.contains("*ImageableArea Letter/US Letter: \"8 8 604 776\""))
+    }
+}
