@@ -44,6 +44,7 @@ scripts/raster-header-test.py    # the independent raster header reader, includi
 scripts/capture-mono-headers.sh  # the mono raster header for every offered paper, 600 and 300 dpi
 scripts/make-visit-kit.sh  # builds the installer, the ready-made jobs, and checks every one
 scripts/test-queue.sh      # after installing: print through the real print system into a listener
+scripts/ppd-identity-test.sh  # the queue test's PPD identity check, against fake PPDs; runs anywhere
 ```
 
 `shellcheck` runs in CI and fails the build on findings it only calls "style", so a script change
