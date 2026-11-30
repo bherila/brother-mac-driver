@@ -224,6 +224,34 @@ private func encode(_ row: [UInt8], _ codec: XL2HBPlaneCodec) -> [UInt8] {
         #expect(decoded.width == 4928 && decoded.height == 6400 && decoded.bytesPerRow == 616)
         #expect(decoded.planes == planes)
     }
+
+    /// A one-line job, then the same job with `StartLine` rewritten as a signed -1 or the image's
+    /// size as a signed negative: each must be refused, not trap (found by review of #36).
+    @Test func damagedGeometryIsReportedRatherThanTrapping() throws {
+        let page = XL2HBPage(width: 64, height: 4)
+        var planes = blankPlanes(page)
+        planes[0][1] = [UInt8](repeating: 0xFF, count: page.bytesPerRow)
+        var sink = ByteBuffer()
+        try XL2HBJob.write(page: page, planes: planes, jobTime: "0", to: &sink)
+        let job = sink.bytes
+        #expect(try XL2HBJob.decode(job).planes == planes)
+
+        func replacing(_ old: [UInt8], with new: [UInt8]) throws -> [UInt8] {
+            let range = try #require(job.firstRange(of: old))
+            var copy = job
+            copy.replaceSubrange(range, with: new)
+            return copy
+        }
+        // uint16 1 for StartLine (attribute 109) becomes sint16 -1.
+        let negativeStart = try replacing([0xC1, 0x01, 0x00, 0xF8, 109], with: [0xC3, 0xFF, 0xFF, 0xF8, 109])
+        #expect(throws: PCLXLError.self) { try XL2HBJob.decode(negativeStart) }
+        // uint16 4 for SourceHeight (attribute 107) becomes sint16 -4.
+        let negativeHeight = try replacing([0xC1, 0x04, 0x00, 0xF8, 107], with: [0xC3, 0xFC, 0xFF, 0xF8, 107])
+        #expect(throws: PCLXLError.self) { try XL2HBJob.decode(negativeHeight) }
+        // uint16 64 for SourceWidth (attribute 108) becomes uint32 4 GB.
+        let hugeWidth = try replacing([0xC1, 0x40, 0x00, 0xF8, 108], with: [0xC2, 0xF8, 0xFF, 0xFF, 0xFF, 0xF8, 108])
+        #expect(throws: PCLXLError.self) { try XL2HBJob.decode(hugeWidth) }
+    }
 }
 
 /// Brother's own jobs, decoded to planes and re-encoded here, must come back byte for byte.

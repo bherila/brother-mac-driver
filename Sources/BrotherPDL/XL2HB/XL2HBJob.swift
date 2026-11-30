@@ -127,25 +127,29 @@ public enum XL2HBJob {
                 guard decoded == nil else {
                     throw PCLXLError.malformed("more than one XL2HB image; only one page is modelled")
                 }
+                // Brother writes both as uint16; anything outside that, or signed and negative, is a
+                // damaged job, and must be refused before it sizes an allocation.
                 guard let width = record[.sourceWidth]?.intValue, let height = record[.sourceHeight]?.intValue,
-                    width % 8 == 0
+                    (8...65535).contains(width), width % 8 == 0, (1...65535).contains(height)
                 else { throw PCLXLError.malformed("BeginImage without a usable SourceWidth/SourceHeight") }
                 let empty = [[UInt8]](repeating: [UInt8](repeating: 0, count: width / 8), count: height)
                 decoded = Decoded(
                     width: width, height: height, bytesPerRow: width / 8, planes: [empty, empty, empty, empty])
             case .readImage:
-                guard var page = decoded, let data = record.data, let plane = record[.commentData]?.intValue,
+                guard let page = decoded, let data = record.data, let plane = record[.commentData]?.intValue,
                     (0..<4).contains(plane), let start = record[.startLine]?.intValue,
                     let blockHeight = record[.blockHeight]?.intValue
                 else { throw PCLXLError.malformed("ReadImage outside an XL2HB image or without its attributes") }
                 let block = try XL2HBBlock.decode(data)
+                // Both ends checked: a signed StartLine can be negative in a damaged job.
                 guard block.codec == XL2HBPlaneCodec.forPlane[plane], block.bytesPerRow == page.bytesPerRow,
-                    block.rows.count == blockHeight, start + blockHeight <= page.height
+                    block.rows.count == blockHeight, start >= 0, start + blockHeight <= page.height
                 else { throw PCLXLError.malformed("XL2HB block disagrees with its ReadImage or the image") }
                 for (index, row) in block.rows.enumerated() {
-                    page.planes[plane][start + index] = try block.codec.decode(row[...], bytesPerRow: page.bytesPerRow)
+                    // In place: copying the page out and back would copy every plane for each block.
+                    let pixels = try block.codec.decode(row[...], bytesPerRow: page.bytesPerRow)
+                    decoded?.planes[plane][start + index] = pixels
                 }
-                decoded = page
             default:
                 break
             }
