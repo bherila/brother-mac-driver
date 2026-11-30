@@ -35,6 +35,10 @@ jobs:
           command -v shellcheck >/dev/null || brew install shellcheck
           shellcheck scripts/*.sh
 
+      # The queue test's PPD identity check, made to fail on every way it should: no queue needed.
+      - name: PPD identity check
+        run: scripts/ppd-identity-test.sh
+
       # PDF -> the system's rasteriser driven by our PPD -> our filter -> decode -> pixel compare.
       - name: End-to-end through the system filter chain
         run: scripts/e2e-test.sh
@@ -71,6 +75,9 @@ jobs:
   print-system:
     runs-on: macos-26
     timeout-minutes: 25
+    env:
+      # Spelled out although it is the default: a queue whose PPD cannot be read fails here.
+      PPD_IDENTITY: strict
     defaults:
       run:
         shell: bash -eo pipefail {0}

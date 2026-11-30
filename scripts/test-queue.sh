@@ -9,6 +9,8 @@
 #     /Library/Printers/PPDs, chosen by the model name cupsd indexed — the way System Settings
 #     does it — so what is tested is the file a user actually gets. The default, `generated`,
 #     uses a freshly generated PPD, which is what a developer wants before installing anything.
+#   PPD_IDENTITY=best-effort tolerates a queue PPD this user cannot read (see ppd-identity.sh);
+#     the default fails the run instead.
 #   Extra arguments are passed straight through to `lp`, so specific PPD options
 #   (e.g. -o BRCompression=DeltaRow) can be exercised.
 set -euo pipefail
@@ -108,7 +110,8 @@ if [[ "$ppd_source" == "installed" ]]; then
     fi
     model_uri="$matches"
     echo "using the installed PPD, as cupsd offers it: $model_uri"
-    # Unpacked only to read *BRBackend below; the queue uses cupsd's copy, not this one.
+    # Unpacked only to compare with the queue's copy and read *BRBackend below; the queue uses
+    # cupsd's copy, not this one.
     gzip -dc "$installed" >"$work/installed.ppd"
     ppd="$work/installed.ppd"
     ppd_option=(-m "$model_uri")
@@ -130,23 +133,10 @@ queue_created=1
 
 # Which PPD the queue ended up with, rather than which one we asked for. cupsd copies the chosen
 # model into /etc/cups/ppd/<queue>.ppd, so this is its answer, not ours — and it is the only way
-# to know that the file reasoned about below is the file driving the queue.
-effective_ppd="/etc/cups/ppd/$queue.ppd"
-if [[ -r "$effective_ppd" ]]; then
-    for field in '\*ModelName' '\*BRBackend'; do
-        want_line="$(grep -m1 "^$field:" "$ppd" || true)"
-        got_line="$(grep -m1 "^$field:" "$effective_ppd" || true)"
-        if [[ "$want_line" != "$got_line" ]]; then
-            echo "the queue is not running the PPD under test:" >&2
-            echo "  expected $want_line" >&2
-            echo "  queue has $got_line" >&2
-            exit 1
-        fi
-    done
-    echo "the queue's PPD matches the one under test"
-else
-    echo "note: $effective_ppd is not readable, so the queue's PPD identity was not confirmed"
-fi
+# to know that the file reasoned about below is the file driving the queue. A queue PPD that
+# cannot be read or does not match fails the run; PPD_IDENTITY=best-effort lets an unreadable one
+# through for a local run without the rights to read it, and CI sets it to strict.
+"$repo_root/scripts/ppd-identity.sh" "$ppd" "/etc/cups/ppd/$queue.ppd"
 
 "$pxltool" testpdf --out "$work/test.pdf" --pages 2
 
