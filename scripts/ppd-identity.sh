@@ -7,9 +7,10 @@
 #     run without the rights to read /etc/cups/ppd, never for CI: a check that can quietly not
 #     happen is no evidence that it passed.
 #
-# cupsd copies the chosen model into /etc/cups/ppd/<queue>.ppd and rewrites some of it on the way
-# (the Default* lines, at least: a new queue's default page size follows the locale), so the two
-# files are not compared whole. Instead every line of each required field must exist in both and
+# cupsd copies the chosen model into /etc/cups/ppd/<queue>.ppd, and its copy_model() in
+# scheduler/ipp.c rewrites Default* lines on the way (a new queue's default page size follows the
+# server's locale). That is read from the CUPS source, not seen in a diff here, and it is why the
+# two files are not compared whole: no rewrite is normalised away. Instead every line of each required field must exist in both and
 # be identical, and a field missing from both is a failure rather than two empty strings agreeing.
 #
 #   *ModelName   which model's PPD it is
