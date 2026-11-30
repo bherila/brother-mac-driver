@@ -94,9 +94,10 @@ runs were byte-identical when repeated against a freshly extracted copy of the p
 
 ### Observed
 
-`CommentData` on `ReadImage` carries a small integer that tracks which colourant the block
-contains. Each page below is a flat colour, and each row gives the blocks in the order sent, as
-(plane, `StartLine`, `BlockHeight`):
+`CommentData` on `ReadImage` carries a small integer, 0–3, that identifies a plane; which planes
+appear depends on the page's colour. Which colourant each plane is, is an inference and is under
+**Interpreted** below. Each page below is a flat colour, and each row gives the blocks in the order
+sent, as (plane, `StartLine`, `BlockHeight`):
 
 | Page | Blocks | Planes present |
 |---|---|---|
@@ -111,11 +112,13 @@ Three things follow directly, and two of them correct what this file said before
 
 - **Plane 0 is sent on every page, including a blank one.** A pure white page still carries three
   plane-0 blocks. So "planes with no ink are not sent" is true of planes 1–3 and false of plane 0.
-- **`CommentData` on `BeginImage` is the same array on all seven pages**, flat white to red:
-  `[0, 3, 1, 1, 5, 0, 4, 1034, 1, 5, 1, 4, 532, 1, 5, 2, 4, 532, 1, 5, 3, 4, 1034]`. It therefore
-  does not describe which planes follow, which is what this file previously guessed. Its shape is
-  four per-plane entries whose last field is 1034, 532, 532, 1034 for planes 0, 1, 2, 3 — matching
-  the plane order, but what the numbers are is not established.
+- **`CommentData` on `BeginImage` stayed constant across the tested pages**, flat white to red,
+  although the planes sent differed:
+  `[0, 3, 1, 1, 5, 0, 4, 1034, 1, 5, 1, 4, 532, 1, 5, 2, 4, 532, 1, 5, 3, 4, 1034]`. So it does not
+  list the planes that carry ink on the page, which is what this file previously guessed; its
+  meaning is undetermined. It could still be plane-related in another way — describing the plane
+  configuration the job supports, say. Its shape is four per-plane entries whose last field is
+  1034, 532, 532, 1034 for planes 0, 1, 2, 3, but what the numbers are is not established.
 - **Blocks of different planes interleave, and each plane keeps its own `StartLine`.** Red sends
   plane 3, then plane 2, then plane 3 again continuing from line 44. Row accounting is per plane,
   not per image.
@@ -150,6 +153,12 @@ colour path — RGB to CMYK, then halftoning against Brother's dither tables —
 order is required or incidental; and whether any of it is what the firmware wants. Agreeing with
 Brother's encoder is much better evidence than agreeing with our own decoder, and it is still not
 a printer accepting a page.
+
+When a printer does take one of these jobs, that shows it accepts the jobs it printed and nothing
+more — not that plane 0 must always be sent, nor that another encoding would be refused. Record a
+hardware result against the model, the firmware, the input, the captured job and what came out;
+a claim about what the format *requires* needs a controlled comparison that separates the
+competing explanations.
 
 ## PCL XL, as emitted by this driver
 
