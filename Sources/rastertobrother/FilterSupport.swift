@@ -13,13 +13,81 @@ enum Log {
     static func page(_ number: Int, copies: Int = 1) { write("PAGE", "\(number) \(copies)") }
 
     private static func write(_ prefix: String, _ message: String) {
-        FileHandle.standardError.write(Data("\(prefix): \(message)\n".utf8))
+        // Not FileHandle, which traps when the write fails: losing a log line must not lose the job.
+        let line = Array("\(prefix): \(message)\n".utf8)
+        _ = line.withUnsafeBytes { Foundation.write(STDERR_FILENO, $0.baseAddress, $0.count) }
     }
 }
 
 struct FilterError: Error, CustomStringConvertible {
     var description: String
     init(_ description: String) { self.description = description }
+}
+
+/// The CUPS raster stream, telling a stream that ended from one that was cut off.
+///
+/// `cupsRasterReadHeader2` returns 0 for both, so a rasteriser that died while starting a page would
+/// look like a job that had no more pages. The difference is whether any bytes arrived after the last
+/// complete page, which only the reader underneath libcups can see.
+final class RasterInput {
+    private final class Source {
+        let fd: Int32
+        var bytesSincePage = 0
+        var readError: Int32 = 0
+        init(fd: Int32) { self.fd = fd }
+    }
+
+    private let source: Source
+    private let raster: OpaquePointer
+    private var bytesPerRow: UInt32 = 0
+
+    init?(fd: Int32) {
+        let source = Source(fd: fd)
+        // Unretained: `self` keeps the source alive for longer than libcups can call back.
+        let opened = cupsRasterOpenIO(
+            { context, buffer, length in
+                let source = Unmanaged<Source>.fromOpaque(context!).takeUnretainedValue()
+                while true {
+                    let count = read(source.fd, buffer, length)
+                    if count >= 0 {
+                        source.bytesSincePage += count
+                        return count
+                    }
+                    if errno == EINTR { continue }
+                    source.readError = errno
+                    return -1
+                }
+            }, Unmanaged.passUnretained(source).toOpaque(), CUPS_RASTER_READ)
+        guard let opened else { return nil }
+        self.source = source
+        raster = opened
+        source.bytesSincePage = 0  // the stream's sync word is not part of a page
+    }
+
+    deinit {
+        cupsRasterClose(raster)
+    }
+
+    /// Reads the next page's header. False at a clean end of the stream; throws if it stopped short.
+    func nextPage(_ header: inout cups_page_header2_t) throws -> Bool {
+        source.bytesSincePage = 0
+        if cupsRasterReadHeader2(raster, &header) != 0 {
+            bytesPerRow = header.cupsBytesPerLine
+            return true
+        }
+        if source.readError != 0 {
+            throw FilterError("Unable to read raster data: \(String(cString: strerror(source.readError)))")
+        }
+        if source.bytesSincePage != 0 {
+            throw FilterError("Raster data ended in an incomplete or invalid page header; the job is incomplete")
+        }
+        return false
+    }
+
+    /// Reads one row of the current page. False if the data ran out.
+    func readRow(_ row: inout [UInt8]) -> Bool {
+        cupsRasterReadPixels(raster, &row, bytesPerRow) == bytesPerRow
+    }
 }
 
 /// stdout, which CUPS connects to the backend (USB, socket, …).
