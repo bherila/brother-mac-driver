@@ -45,6 +45,8 @@ scripts/capture-mono-headers.sh  # the mono raster header for every offered pape
 scripts/make-visit-kit.sh  # builds the installer, the ready-made jobs, and checks every one
 scripts/test-queue.sh      # after installing: print through the real print system into a listener
 scripts/ppd-identity-test.sh  # the queue test's PPD identity check, against fake PPDs; runs anywhere
+scripts/capture-listener-test.py  # the queue test's fake printer; runs anywhere
+scripts/filter-failure-test.py <rastertobrother>  # cancelled and broken jobs; part of e2e-test.sh
 ```
 
 `shellcheck` runs in CI and fails the build on findings it only calls "style", so a script change
@@ -76,10 +78,14 @@ EOF
 ```
 
 That covers the encoders, the readers, the validators, the media table and the PPD generator —
-most of the code. It cannot build `rastertobrother` or `pxltool`, so changes to those are only
-checked by CI, which is a reason to keep them thin. An older toolchain may need a slow-to-type-check
-test file excluded; the package above is a scratch file, so exclude it there and never in the
-repository's own `Package.swift`.
+most of the code. The filter builds the same way against Linux's own libcups (`libcups2-dev`): link
+`BrotherPDL`, `CCUPS`, `CCUPSShim`, `CUPSRaster` and `rastertobrother` into a second throwaway
+package, copy those five targets from the repository's `Package.swift`, and leave out `platforms`.
+`scripts/filter-failure-test.py` then runs against the result. That is Linux's CUPS and not Apple's,
+so CI still has the last word. `pxltool` needs IOKit and is only built there.
+
+An older toolchain may need a slow-to-type-check test file excluded; the package above is a scratch
+file, so exclude it there and never in the repository's own `Package.swift`.
 
 ## What each check is for
 
@@ -87,6 +93,10 @@ repository's own `Package.swift`.
 - **`scripts/e2e-test.sh`** — the real macOS rasteriser and the real filter binary, then the output
   decoded and compared pixel for pixel with the raster that produced it. Also the failure paths: a
   raster that stops mid-page, a page the backend must refuse, a non-blocking stdout.
+- **`scripts/filter-failure-test.py`** — what the filter does when its surroundings go away: a
+  cancelled job, a rasteriser that dies between pages, a backend or a log that closes. It checks the
+  exit status, the log lines CUPS shows the user, and that the job already sent was closed. The
+  rasters are synthetic, so it needs only the filter binary; `e2e-test.sh` runs it.
 - **`scripts/capture-mono-headers.sh`** — the evidence behind the mono row-width check. For every
   paper the HL-2140 PPD offers, at 600 dpi and (through a test-only copy of the PPD) at 300 dpi, it
   records the first page header the macOS rasteriser produces and the PJL the filter declares.
@@ -116,7 +126,9 @@ repository's own `Package.swift`.
   print dialog sets, and the bytes that reach the backend. `PPD_SOURCE=installed` builds the queue
   from the PPD the installer put in `/Library/Printers`, chosen by the model name cupsd indexed —
   the way System Settings does it — so the file under test is the one a user gets. CI runs every
-  model that way.
+  model that way. The printer at the other end is `scripts/capture-listener.py`, which keeps waiting
+  through connections that send nothing; `nc -l` does not, and a run on `main` failed with
+  it gone and nothing captured (what connected was never established; the listener now logs it).
 
 A change to an encoder that no check notices is a change without evidence. Add the check.
 
