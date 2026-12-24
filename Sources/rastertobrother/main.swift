@@ -45,11 +45,11 @@ func run() throws -> Int32 {
     Log.debug("backend=\(backendName) options=\(options)")
     switch backendName {
     case "pclxl":
-        var backend = PCLXLBackend(options: options)
-        try printJob(raster, firstHeader: header, with: &backend)
+        let backend = PCLXLBackend(options: options)
+        try printJob(raster, firstHeader: header, options: options, with: backend)
     case "mono":
-        var backend = BrotherMonoBackend(options: options)
-        try printJob(raster, firstHeader: header, with: &backend)
+        let backend = BrotherMonoBackend(options: options)
+        try printJob(raster, firstHeader: header, options: options, with: backend)
     case "xl2hb":
         // Brother's own filter stamps every job with the time it was made.
         var now = time(nil)
@@ -58,8 +58,8 @@ func run() throws -> Int32 {
         options.jobTime = String(
             format: "%04d%02d%02d%02d%02d%02d", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday,
             local.tm_hour, local.tm_min, local.tm_sec)
-        var backend = XL2HBBackend(options: options)
-        try printJob(raster, firstHeader: header, with: &backend)
+        let backend = XL2HBBackend(options: options)
+        try printJob(raster, firstHeader: header, options: options, with: backend)
     default:
         throw FilterError("Unknown backend \"\(backendName)\" in PPD")
     }
@@ -67,7 +67,10 @@ func run() throws -> Int32 {
 }
 
 /// Streams every page of the raster through `backend` to stdout. `firstHeader` has already been read.
-func printJob(_ raster: RasterInput, firstHeader: cups_page_header2_t, with backend: inout some PDLBackend) throws {
+func printJob(
+    _ raster: RasterInput, firstHeader: cups_page_header2_t, options: JobOptions, with language: some PDLBackend
+) throws {
+    var backend = BlankPageSkipper(language, enabled: options.skipBlankPages)
     var sink = Stdout.sink()
     try backend.beginJob(to: &sink)
 
@@ -94,7 +97,8 @@ func printJob(_ raster: RasterInput, firstHeader: cups_page_header2_t, with back
 
 /// Returns true if the raster stopped part-way through a page.
 func sendPages(
-    _ raster: RasterInput, firstHeader: cups_page_header2_t, with backend: inout some PDLBackend, to sink: inout BufferedSink
+    _ raster: RasterInput, firstHeader: cups_page_header2_t, with backend: inout BlankPageSkipper<some PDLBackend>,
+    to sink: inout BufferedSink
 ) throws -> Bool {
     var header = firstHeader
     var page = 0
@@ -121,7 +125,11 @@ func sendPages(
         }
         try backend.endPage(to: &sink)
         try sink.flush()
-        Log.page(page)
+        if backend.skippedLastPage {
+            Log.debug("page \(page) is blank and was left out")
+        } else {
+            Log.page(page)
+        }
     } while try !Cancellation.isCancelled && raster.nextPage(&header)
     return false
 }

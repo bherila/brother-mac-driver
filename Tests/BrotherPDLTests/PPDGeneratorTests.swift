@@ -121,7 +121,10 @@ import Testing
             #expect(model.backend == .xl2hb && model.color)
             #expect(lines.contains("*BRBackend: \"xl2hb\"") && lines.contains("*ColorDevice: True"))
             let types = lines.filter { $0.hasPrefix("*MediaType ") }.map { String($0.dropFirst(11).prefix { $0 != "/" }) }
-            #expect(types == JobOptions.MediaType.allCases.map(\.rawValue))
+            #expect(types == JobOptions.MediaType.allCases.map(\.rawValue).filter { $0 != "Transparency" })
+            #expect(lines.contains("*UIConstraints: *MediaType Label *InputSlot Tray1"))
+            #expect(lines.filter { $0.hasPrefix("*OpenGroup") } == ["*OpenGroup: Color/Color Settings"])
+            #expect(lines.contains("*BRBrightness -20/-20: \"\"") && lines.contains("*BRBrightness 5/+5: \"\""))
             #expect(lines.contains("*DefaultMediaType: Plain"))
             for keyword in ["BRCompression", "BRPJL", "BRErrorPage"] {
                 let offered = lines.contains { $0.hasPrefix("*OpenUI *\(keyword)/") }
@@ -131,7 +134,22 @@ import Testing
         }
     }
 
+    /// What a PCL XL printer makes of a media type is unknown, so it is not among the everyday options.
+    @Test func mediaTypeIsAnAdvancedOptionOnPCLXLModels() throws {
+        let ppd = PPDGenerator.ppd(for: PrinterModel.named("MFC-9330CDW")!)
+        let group = try #require(ppd.components(separatedBy: "*OpenGroup: Advanced/Advanced").last)
+        #expect(ppd.components(separatedBy: "*OpenUI *MediaType/").count == 2 && group.contains("*OpenUI *MediaType/"))
+        for keyword in ["BRImproveOutput", "BRColorMatching", "BRBrightness", "BREnhanceBlack"] {
+            #expect(!ppd.contains("*OpenUI *\(keyword)/"), "\(keyword)")
+        }
+    }
+
     // MARK: Mono models
+
+    @Test func monoMediaTypesAreTheOnesBrlaserNames() {
+        let types = monoLines.filter { $0.hasPrefix("*MediaType ") }.map { String($0.dropFirst(11).prefix { $0 != "/" }) }
+        #expect(types == ["Plain", "Thin", "Thick", "Thicker", "BOND", "Env", "EnvThin", "EnvThick", "Transparency"])
+    }
 
     var monoLines: [Substring] {
         PPDGenerator.ppd(for: PrinterModel.named("HL-2140")!).split(separator: "\n", omittingEmptySubsequences: false)

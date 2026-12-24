@@ -41,12 +41,17 @@ cases=(
     "MFC-9330CDW|tumble|--pages 2|Duplex=DuplexTumble|DuplexPageMode=horizontalBinding(0)|rgb8"
     "MFC-9330CDW|deltarow|--pages 1|BRCompression=DeltaRow|CompressMode=deltaRow(3)|rgb8"
     "MFC-9330CDW|tray-tonersave|--gray yes|InputSlot=Tray1 BRTonerSaveMode=ON|ECONOMODE=ON|gray8"
+    "MFC-9330CDW|media-type|--gray yes|MediaType=Thick|MediaType=\"dThick\"|gray8"
+    "MFC-9330CDW|skip-blank|--pages 3 --gray yes|Duplex=DuplexNoTumble BRSkipBlank=ON|DuplexPageSide=back(1)|gray8"
     "MFC-9330CDW|envelope|--size EnvDL --gray yes|PageSize=EnvDL InputSlot=Manual|MediaSource=manualFeed(2)|gray8"
     "MFC-9330CDW|custom-size|--size 3x5 --gray yes|PageSize=3x5|CustomMediaSize=[762, 1270]|gray8"
     "HL-3140CW-series|xl2hb|--pages 1||MediaSize=letter(0)|xl2hb"
     "HL-3150CDW-series|xl2hb-duplex|--size A4 --pages 3|PageSize=A4 Duplex=DuplexNoTumble|BeginPage CommentData=16|xl2hb"
     "HL-3150CDW-series|xl2hb-media|--size EnvYou4 --gray yes|PageSize=EnvYou4 MediaType=EnvThick InputSlot=Manual|MediaType=\"dEnvthick\"|xl2hb"
     "MFC-9130CW|xl2hb-gray|--gray yes|ColorModel=Gray BRTonerSaveMode=ON|RENDERMODE=GRAYSCALE|xl2hb"
+    "HL-3140CW-series|xl2hb-output|--gray yes|BRImproveOutput=BRFixIntensity BRSkipBlank=ON|FIXINTENSITYUP=ON|xl2hb"
+    "HL-3140CW-series|xl2hb-adjusted|--pages 1|BRColorMatching=Vivid BRBrightness=-10 BRContrast=15 BRSaturation=5 BREnhanceBlack=ON|UCRGCRFORIMAGE=ON|xl2hb"
+    "HL-2140-series|mono-media|--gray yes|MediaType=EnvThick BRSkipBlank=ON|@PJL SET MEDIATYPE = ENV-THICK|black1"
     "HL-2140-series|mono|--pages 2 --gray yes||@PJL SET PAPER = LETTER|black1"
     "HL-2140-series|mono-a4-tray|--size A4 --gray yes|PageSize=A4 InputSlot=Tray1 BRTonerSaveMode=ON|@PJL SET SOURCETRAY = T1|black1"
     "HL-2140-series|mono-colour-input|--pages 1|PageSize=Legal|@PJL SET PAPER = LEGAL|black1"
@@ -91,7 +96,10 @@ for entry in "${cases[@]}"; do
         sed 's/^/   /' "$work/$name.check"
     fi
 
-    "$pxltool" compare "$work/$name.ras" "$work/$name.pxl" | tee "$work/$name.compare"
+    # The options are needed too: a job does not say which pages were left out, nor how its colours
+    # were adjusted before they became dots.
+    "$pxltool" compare "$work/$name.ras" "$work/$name.pxl" ${job_options:+--options "$job_options"} |
+        tee "$work/$name.compare"
     # A blank page (the rasteriser pads duplex jobs to an even page count) carries no images.
     if grep -q . < <(grep -v -e ", $expect_format)" -e " $expect_format identical" -e "(0 images)" "$work/$name.compare"); then
         echo "FAIL: expected every page to be sent as $expect_format" >&2

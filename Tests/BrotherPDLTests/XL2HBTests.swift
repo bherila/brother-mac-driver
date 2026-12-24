@@ -315,7 +315,7 @@ struct XL2HBReferenceTests {
 
     @Test func theCorpusIsThere() {
         // What scripts/xl2hb-corpus.py writes. An empty directory must not pass for a clean run.
-        #expect(Self.jobs.count == 55, "\(Self.jobs.count) jobs in \(Self.directory)")
+        #expect(Self.jobs.count == 58, "\(Self.jobs.count) jobs in \(Self.directory)")
     }
 
     @Test(arguments: jobs)

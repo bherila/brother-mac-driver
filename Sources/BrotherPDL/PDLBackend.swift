@@ -14,6 +14,9 @@ public enum PixelFormat: Sendable, Equatable {
         case .black1: (width + 7) / 8
         }
     }
+
+    /// The byte a stretch of blank paper is made of.
+    public var paper: UInt8 { self == .black1 ? 0 : 0xFF }
 }
 
 /// Geometry and format of one page of raster, as delivered by the print system.

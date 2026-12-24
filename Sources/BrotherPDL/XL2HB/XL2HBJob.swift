@@ -39,10 +39,19 @@ public struct XL2HBSettings: Sendable, Equatable {
     public var colorMode = JobOptions.ColorMode.auto
     /// `YYYYMMDDhhmmss`. Brother's filter sends the wall clock; nil leaves the line out.
     public var jobTime: String?
+    public var improveOutput = JobOptions.ImproveOutput.off
+    /// Sent for a colour job only. The dots change as well: `XL2HBSeparation.richBlack`.
+    public var enhanceBlack = false
 
     public init(colorMode: JobOptions.ColorMode = .auto, jobTime: String? = nil) {
         self.colorMode = colorMode
         self.jobTime = jobTime
+    }
+
+    public init(_ options: JobOptions) {
+        self.init(colorMode: options.colorMode, jobTime: options.jobTime)
+        improveOutput = options.improveOutput
+        enhanceBlack = options.enhanceBlack && options.colorMode != .mono
     }
 }
 
@@ -65,9 +74,13 @@ public enum XL2HBJob {
         lines += [
             "@PJL SET ECONOMODE=OFF", "@PJL SET RENDERMODE=\(mono ? "GRAYSCALE" : "COLOR")",
             "@PJL SET COLORADAPT=\(settings.colorMode == .auto ? "ON" : "OFF")",
-            "@PJL SET LESSPAPERCURL=OFF", "@PJL SET FIXINTENSITYUP=OFF", "@PJL SET APTMODE=OFF",
+            "@PJL SET LESSPAPERCURL=\(settings.improveOutput == .lessPaperCurl ? "ON" : "OFF")",
+            "@PJL SET FIXINTENSITYUP=\(settings.improveOutput == .fixIntensity ? "ON" : "OFF")",
+            "@PJL SET APTMODE=OFF",
         ]
-        if !mono { lines += ["@PJL SET IMPROVEGRAY=OFF", "@PJL SET UCRGCRFORIMAGE=OFF"] }
+        if !mono {
+            lines += ["@PJL SET IMPROVEGRAY=OFF", "@PJL SET UCRGCRFORIMAGE=\(settings.enhanceBlack ? "ON" : "OFF")"]
+        }
         lines += ["@PJL SET RESOLUTION=600", "@PJL ENTER LANGUAGE=XL2HB"]
         return PJL.uel + Array((lines.joined(separator: "\n") + "\n\(streamHeader)\n").utf8)
     }

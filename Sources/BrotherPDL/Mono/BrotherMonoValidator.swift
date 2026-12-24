@@ -462,7 +462,7 @@ private struct Scan {
         "RESOLUTION": ["300", "600"],
         "ECONOMODE": ["ON", "OFF"],
         "SOURCETRAY": ["AUTO", "T1", "T2", "MANUAL"],
-        "MEDIATYPE": ["PLAIN", "THIN", "THICK", "THICKER", "BOND", "TRANSPARENCY", "ENVELOPES", "LABEL", "RECYCLED"],
+        "MEDIATYPE": ["PLAIN", "THIN", "THICK", "THICKER", "BOND", "TRANS", "ENV", "ENV-THICK", "ENV-THIN"],
         "PAPER": ["LETTER", "LEGAL", "A4", "A5", "A6", "B5", "B6", "EXECUTIVE", "C5", "MONARCH", "DL", "COM10"],
         "PAGEPROTECT": ["AUTO", "ON", "OFF"],
         "ORIENTATION": ["PORTRAIT", "LANDSCAPE"],

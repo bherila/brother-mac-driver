@@ -182,5 +182,6 @@ This section is for whoever picks up the results.
   calibration frame both follow from that one value.
 - **`MDL:` differs.** Change the model's `name`, which the PPD's `1284DeviceID` is built from.
 - **PJL spellings.** Whatever `INFO VARIABLES` shows goes into `docs/protocol-notes.md`, with where
-  it came from. The `MEDIATYPE` values are what #18 needs before offering a media type option.
+  it came from. The Media Type option sends brlaser's `MEDIATYPE` values: compare them with what it lists
+  (#18).
 - **`usb-send` and `usb-probe`.** Tick off each item in #12 that this session exercised.

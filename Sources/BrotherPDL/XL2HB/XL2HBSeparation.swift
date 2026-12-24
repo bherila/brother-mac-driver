@@ -24,6 +24,12 @@ public struct XL2HBSeparation: Sendable {
     /// its dots down on solid black and about 0.8 on mid grays.
     static let tonerSaveShare = 0.75
 
+    /// Each of C, M and Y under solid black when it is enhanced. Brother's filter puts 0.38, 0.33 and
+    /// 0.33 there, and like this one leaves dark grays alone.
+    static let richBlackShare = 1.0 / 3
+    /// How much further from gray `vivid` takes a colour. A judgement, like the ramps below.
+    static let vividSaturation = 1.3
+
     /// Lattice points along each side of the colour cube.
     private static let steps = 33
 
@@ -34,12 +40,28 @@ public struct XL2HBSeparation: Sendable {
     /// For each level, the lattice step below it and how far past it, in 256ths.
     private let position: [(step: Int, fraction: Int)]
     let mono: Bool
+    /// Toner for a black pixel of a colour job.
+    private let richBlack: UInt32
 
     public init(mono: Bool, tonerSave: Bool) {
-        self.mono = mono
-        let share = tonerSave ? Self.tonerSaveShare : 1
+        var options = JobOptions()
+        options.colorMode = mono ? .mono : .auto
+        options.tonerSave = tonerSave
+        self.init(options)
+    }
+
+    public init(_ options: JobOptions) {
+        mono = options.colorMode == .mono
+        let share = options.tonerSave ? Self.tonerSaveShare : 1
+        let adjustment = Adjustment(options)
+        let straight = options.colorMatching == .none
         func level(_ coverage: Double) -> UInt8 { UInt8((min(max(coverage, 0), 1) * share * 255).rounded()) }
-        black = (0...255).map { level(Self.coverage(reflecting: Self.linear(Double($0) / 255))) }
+        black = (0...255).map {
+            let value = adjustment.tone(Double($0) / 255)
+            return level(straight ? 1 - value : Self.coverage(reflecting: Self.linear(value)))
+        }
+        let under = options.enhanceBlack && !mono ? UInt32(level(Self.richBlackShare)) : 0
+        richBlack = UInt32(black[0]) << 24 | under << 16 | under << 8 | under
         position = (0...255).map { value in
             // The top level is written as the last step plus a whole one, so that step + 1 exists.
             let scaled = value * (Self.steps - 1)
@@ -56,12 +78,50 @@ public struct XL2HBSeparation: Sendable {
         for r in 0..<Self.steps {
             for g in 0..<Self.steps {
                 for b in 0..<Self.steps {
-                    let ink = Self.separate(r: Double(r) / last, g: Double(g) / last, b: Double(b) / last)
+                    let colour = adjustment.apply((Double(r) / last, Double(g) / last, Double(b) / last))
+                    let ink = Self.separate(r: colour.r, g: colour.g, b: colour.b, straight: straight)
                     lattice += [level(ink.c), level(ink.m), level(ink.y), level(ink.k)]
                 }
             }
         }
         self.lattice = lattice
+    }
+
+    // MARK: Adjustments
+
+    /// Brightness, contrast and saturation, done to the RGB values before anything else looks at them.
+    ///
+    /// The steps are sized after what Brother's filter does with its settings of the same names: 20 of
+    /// brightness moves a middle gray by about 60 levels (here 52 up or 64 down), and contrast
+    /// changes the slope there by a fiftieth a step. The curves are not Brother's: theirs shift and clip, these are bent so that
+    /// black stays black and paper stays paper at every setting.
+    private struct Adjustment {
+        let gamma: Double
+        let slope: Double
+        let chroma: Double
+
+        init(_ options: JobOptions) {
+            gamma = pow(2, -Double(options.brightness) / 20)
+            slope = 1 + Double(options.contrast) / 50
+            chroma = (1 + Double(options.saturation) / 50) * (options.colorMatching == .vivid ? vividSaturation : 1)
+        }
+
+        func tone(_ value: Double) -> Double {
+            let lit = gamma == 1 ? value : pow(value, gamma)
+            guard slope != 1 else { return lit }
+            return lit < 0.5 ? pow(2 * lit, slope) / 2 : 1 - pow(2 * (1 - lit), slope) / 2
+        }
+
+        func apply(_ colour: (r: Double, g: Double, b: Double)) -> (r: Double, g: Double, b: Double) {
+            var (r, g, b) = colour
+            if chroma != 1 {
+                // The same weights as `luma`.
+                let gray = (77 * r + 150 * g + 29 * b) / 256
+                func stretch(_ value: Double) -> Double { min(max(gray + (value - gray) * chroma, 0), 1) }
+                (r, g, b) = (stretch(r), stretch(g), stretch(b))
+            }
+            return (tone(r), tone(g), tone(b))
+        }
     }
 
     // MARK: The model
@@ -86,7 +146,13 @@ public struct XL2HBSeparation: Sendable {
     }
 
     /// Toner for a colour with components 0 to 1, before the levels are rounded.
-    static func separate(r: Double, g: Double, b: Double) -> (c: Double, m: Double, y: Double, k: Double) {
+    /// `straight` leaves the model out: a component's own value is what the paper is to reflect, and a
+    /// toner covers just what is missing from it.
+    static func separate(
+        r: Double, g: Double, b: Double, straight: Bool = false
+    ) -> (c: Double, m: Double, y: Double, k: Double) {
+        func linear(_ value: Double) -> Double { straight ? value : Self.linear(value) }
+        func coverage(reflecting value: Double) -> Double { straight ? 1 - value : Self.coverage(reflecting: value) }
         let brightest = max(r, g, b)
         guard brightest > 0 else { return (0, 0, 0, 1) }
         let saturation = (brightest - min(r, g, b)) / brightest
@@ -118,7 +184,7 @@ public struct XL2HBSeparation: Sendable {
     /// nearly neutral pixel is mixed mostly from neutral points.
     @inline(__always)
     func toner(r: Int, g: Int, b: Int) -> UInt32 {
-        if r == g && g == b { return UInt32(black[r]) << 24 }
+        if r == g && g == b { return r == 0 ? richBlack : UInt32(black[r]) << 24 }
         if mono { return UInt32(black[Self.luma(r, g, b)]) << 24 }
         let (r0, rf) = position[r], (g0, gf) = position[g], (b0, bf) = position[b]
         let rs = Self.steps * Self.steps * 4, gs = Self.steps * 4, bs = 4

@@ -55,6 +55,52 @@ import Testing
         #expect(worst <= 24, "largest step between neighbours is \(worst) of 255")
     }
 
+    private func adjusted(_ change: (inout JobOptions) -> Void) -> XL2HBSeparation {
+        var options = JobOptions()
+        change(&options)
+        return XL2HBSeparation(options)
+    }
+
+    /// Whatever is adjusted, paper stays clean, black stays solid and gray stays free of colour.
+    @Test func adjustmentsMoveTheMiddleAndLeaveTheEnds() {
+        let normal = adjusted { _ in }
+        for amount in [-20, -5, 5, 20] {
+            let brightness = adjusted { $0.brightness = amount }, contrast = adjusted { $0.contrast = amount }
+            let saturation = adjusted { $0.saturation = amount }
+            for separation in [brightness, contrast, saturation] {
+                #expect(toner(separation, 255, 255, 255) == [0, 0, 0, 0])
+                #expect(toner(separation, 0, 0, 0) == [0, 0, 0, 255])
+                #expect(zip(separation.black, separation.black.dropFirst()).allSatisfy { $0 >= $1 })
+                #expect(toner(separation, 100, 100, 100)[0..<3] == [0, 0, 0])
+            }
+            #expect((brightness.black[128] < normal.black[128]) == (amount > 0))
+            #expect((contrast.black[64] > normal.black[64]) == (amount > 0))
+            #expect((contrast.black[192] < normal.black[192]) == (amount > 0))
+            #expect(saturation.black == normal.black)
+            // Cyan is what a dull red has least of, so stronger colours have less of it.
+            #expect((toner(saturation, 200, 120, 120)[1] > toner(normal, 200, 120, 120)[1]) == (amount > 0))
+        }
+        // 20 steps of brightness are a square root or a square: 180 and 64 for middle gray.
+        #expect(abs(Int(adjusted { $0.brightness = 20 }.black[128]) - Int(normal.black[180])) <= 1)
+        #expect(abs(Int(adjusted { $0.brightness = -20 }.black[128]) - Int(normal.black[64])) <= 1)
+    }
+
+    @Test func colourMatchingChangesColoursAsItSays() {
+        let normal = adjusted { _ in }, vivid = adjusted { $0.colorMatching = .vivid }, none = adjusted { $0.colorMatching = .none }
+        #expect(vivid.black == normal.black)
+        #expect(toner(vivid, 200, 120, 120)[1] > toner(normal, 200, 120, 120)[1])
+        for level in 0...255 { #expect(Int(none.black[level]) == 255 - level) }
+        #expect(toner(none, 0, 255, 255) == [255, 0, 0, 0] && toner(none, 255, 255, 255) == [0, 0, 0, 0])
+    }
+
+    @Test func enhancedBlackPutsColourUnderSolidBlackOnly() {
+        let enhanced = adjusted { $0.enhanceBlack = true }
+        #expect(toner(enhanced, 0, 0, 0) == [85, 85, 85, 255])
+        #expect(toner(enhanced, 1, 1, 1)[0..<3] == [0, 0, 0])
+        let mono = adjusted { $0.enhanceBlack = true; $0.colorMode = .mono }
+        #expect(toner(mono, 0, 0, 0) == [0, 0, 0, 255])
+    }
+
     @Test func tonerIsLimitedAndTonerSaveIsLighter() {
         let normal = XL2HBSeparation(mono: false, tonerSave: false)
         let saving = XL2HBSeparation(mono: false, tonerSave: true)
@@ -250,6 +296,25 @@ import Testing
         let pixels = XL2HBJob.PlanarPage(page: page, planes: planes).preview()
         #expect(Array(pixels.prefix(15)) == [0, 0, 0, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255])
         #expect(pixels.count == 96)
+    }
+
+    @Test func outputSettingsAreSentAndReadBack() throws {
+        let sheet = geometry(16, 2)
+        for (improve, black, mono) in [
+            (JobOptions.ImproveOutput.off, false, false), (.lessPaperCurl, true, false), (.fixIntensity, true, true),
+        ] {
+            var options = JobOptions()
+            options.improveOutput = improve
+            options.enhanceBlack = black
+            options.colorMode = mono ? .mono : .auto
+            let job = try print([(sheet, { _, _ in [0, 0, 0] })], options: options)
+            let decoded = try XL2HBJob.decode(job)
+            #expect(decoded.settings.improveOutput == improve)
+            #expect(decoded.settings.enhanceBlack == (black && !mono))
+            let coloured = decoded.pages[0].planes[1...].contains { $0.contains { $0.contains { $0 != 0 } } }
+            #expect(coloured == (black && !mono))
+            #expect(XL2HBValidator.check(job: job) == [])
+        }
     }
 
     @Test func labelsComeFromTheManualSlot() throws {

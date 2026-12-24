@@ -32,6 +32,12 @@ public struct PCLXLWriter: Sendable {
         ubyte(value.rawValue, attribute)
     }
 
+    /// An array of at most 255 bytes, counted in one.
+    public mutating func ubyteArray(_ values: [UInt8], _ attribute: PCLXLAttribute) {
+        bytes += [PCLXLDataTag.ubyteArray.rawValue, PCLXLDataTag.ubyte.rawValue, UInt8(values.count)] + values
+        attr(attribute)
+    }
+
     public mutating func uint16(_ value: Int, _ attribute: PCLXLAttribute) {
         bytes.append(PCLXLDataTag.uint16.rawValue)
         le16(value)

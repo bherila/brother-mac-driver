@@ -7,6 +7,16 @@ public struct PrinterModel: Sendable, Equatable {
         case mono
         /// Brother's host-based colour format, four 1-bit planes halftoned here.
         case xl2hb
+
+        /// The media types the PPD offers. For XL2HB they are the ones in Brother's own PPD, for mono
+        /// brlaser's. What a PCL XL printer accepts is not known (bherila/brother-mac-driver#18), so
+        /// that list is XL2HB's too, tucked away among the advanced options.
+        public var mediaTypes: [JobOptions.MediaType] {
+            switch self {
+            case .xl2hb, .pclxl: JobOptions.MediaType.allCases.filter { $0 != .transparency }
+            case .mono: JobOptions.MediaType.allCases.filter { $0.brlaserName != nil }
+            }
+        }
     }
 
     /// Unprintable border in points.

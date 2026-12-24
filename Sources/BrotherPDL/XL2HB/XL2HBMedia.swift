@@ -94,6 +94,8 @@ extension JobOptions.MediaType {
         case .glossy: "dGlossy"
         case .postcard: "dPostcard"
         case .label: "dLabel"
+        // Not offered (`PrinterModel.Backend.mediaTypes`), because Brother's driver does not.
+        case .transparency: "dTransparency"
         }
     }
 }

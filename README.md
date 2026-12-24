@@ -71,6 +71,11 @@ app → PDF → cgpdftoraster (macOS) → rastertobrother (this project) → USB
 | `pxltool` | Developer tool: `dump` and `render` a print job, `compare` a job against the raster it came from, `check` a job against the printer language and this driver's own output rules, generate the `ppd` files, and draw a calibration `testpdf`. |
 | `CCUPS`, `CCUPSShim` | Module map for the `libcups` that ships with macOS, and C wrappers for its PPD API (which Swift cannot call directly). |
 
+Every setting is in the print dialog, under Printer Features or Printer Options: paper type, toner
+save, skipping blank pages and, for the XL2HB models, paper curl and toner fixing, colour matching,
+brightness, contrast, saturation and enhanced black. macOS builds that panel from the PPD; the driver
+has no dialog plug-in of its own.
+
 Colour pages are sent as RGB and neutral pages as grayscale, decided once per page, so black
 text prints with black toner only. For XL2HB the driver itself turns the page into dots of four
 toners, using a colour conversion and halftone screens of its own; neutral pixels are black toner

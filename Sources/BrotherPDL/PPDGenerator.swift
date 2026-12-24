@@ -44,14 +44,10 @@ public enum PPDGenerator {
         pickOne(
             &out, keyword: "InputSlot", title: "Paper Source", defaultChoice: "Auto",
             choices: model.inputSlots.map { ($0.keyword, $0.displayName, "") })
-        if model.backend == .xl2hb {
-            pickOne(
-                &out, keyword: "MediaType", title: "Media Type", defaultChoice: JobOptions.MediaType.plain.rawValue,
-                choices: JobOptions.MediaType.allCases.map { ($0.rawValue, $0.displayName, "") })
-        }
-        pickOne(
-            &out, keyword: "BRTonerSaveMode", title: "Toner Save Mode", defaultChoice: "OFF",
-            choices: [("OFF", "Off", ""), ("ON", "On", "")])
+        if model.backend != .pclxl { mediaType(&out, model) }
+        onOff(&out, keyword: "BRTonerSaveMode", title: "Toner Save Mode")
+        onOff(&out, keyword: "BRSkipBlank", title: "Skip Blank Pages")
+        if model.backend == .xl2hb { hostBasedColour(&out) }
 
         if model.backend == .pclxl {
             out += "*OpenGroup: Advanced/Advanced"
@@ -62,9 +58,8 @@ public enum PPDGenerator {
             pickOne(
                 &out, keyword: "BRPJL", title: "Brother Job Settings (PJL)", defaultChoice: "ON",
                 choices: [("ON", "Send", ""), ("OFF", "Do Not Send", "")])
-            pickOne(
-                &out, keyword: "BRErrorPage", title: "Print Error Report Page", defaultChoice: "OFF",
-                choices: [("OFF", "Off", ""), ("ON", "On", "")])
+            onOff(&out, keyword: "BRErrorPage", title: "Print Error Report Page")
+            mediaType(&out, model)
             out += "*CloseGroup: Advanced"
             out += ""
         }
@@ -122,6 +117,56 @@ public enum PPDGenerator {
         pickOne(
             &out, keyword: "ColorModel", title: "Color Mode", defaultChoice: "Auto",
             choices: [("Auto", "Auto", rgb), ("RGB", "Color", rgb), ("Gray", "Black and White", gray)])
+    }
+
+    private static func mediaType(_ out: inout Lines, _ model: PrinterModel) {
+        pickOne(
+            &out, keyword: "MediaType", title: "Media Type", defaultChoice: JobOptions.MediaType.plain.rawValue,
+            choices: model.backend.mediaTypes.map { ($0.rawValue, $0.displayName, "") })
+    }
+
+    /// What Brother's driver offers for the models whose colours the host works out. Its "Improve Gray
+    /// Color" is missing because all it does to the dots is print grays with black toner alone, and
+    /// this driver always does.
+    private static func hostBasedColour(_ out: inout Lines) {
+        // Labels are always taken from the manual slot, so the dialog should not promise the tray.
+        out += "*UIConstraints: *MediaType Label *InputSlot Tray1"
+        out += "*UIConstraints: *InputSlot Tray1 *MediaType Label"
+        out += ""
+        pickOne(
+            &out, keyword: "BRImproveOutput", title: "Improve Print Output",
+            defaultChoice: JobOptions.ImproveOutput.off.rawValue,
+            choices: [
+                (JobOptions.ImproveOutput.off.rawValue, "Off", ""),
+                (JobOptions.ImproveOutput.lessPaperCurl.rawValue, "Reduce Paper Curl", ""),
+                (JobOptions.ImproveOutput.fixIntensity.rawValue, "Improve Toner Fixing", ""),
+            ])
+
+        out += "*OpenGroup: Color/Color Settings"
+        out += ""
+        pickOne(
+            &out, keyword: "BRColorMatching", title: "Color Matching",
+            defaultChoice: JobOptions.ColorMatching.normal.rawValue,
+            choices: JobOptions.ColorMatching.allCases.map { ($0.rawValue, $0.rawValue, "") })
+        for (keyword, title) in [
+            ("BRBrightness", "Brightness"), ("BRContrast", "Contrast"), ("BRSaturation", "Saturation"),
+        ] {
+            let range = JobOptions.adjustmentRange
+            pickOne(
+                &out, keyword: keyword, title: title, defaultChoice: "0",
+                choices: stride(from: range.lowerBound, through: range.upperBound, by: 5).map {
+                    ("\($0)", $0 > 0 ? "+\($0)" : "\($0)", "")
+                })
+        }
+        onOff(&out, keyword: "BREnhanceBlack", title: "Enhance Black Printing")
+        out += "*CloseGroup: Color"
+        out += ""
+    }
+
+    private static func onOff(_ out: inout Lines, keyword: String, title: String) {
+        pickOne(
+            &out, keyword: keyword, title: title, defaultChoice: "OFF",
+            choices: [("OFF", "Off", ""), ("ON", "On", "")])
     }
 
     private static func duplex(_ out: inout Lines) {

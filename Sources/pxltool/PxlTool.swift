@@ -22,7 +22,9 @@ enum PxlTool {
           dump [file]                       list the PJL wrapper, stream header and operators
           render [file] --out <dir>         write page-001.png … for every page
                        [--width W --height H]
-          compare <raster> <job>            check a job pixel for pixel against its CUPS raster
+          compare <raster> <job> [--options "Keyword=Choice ..."]
+                                            check a job pixel for pixel against its CUPS raster,
+                                            given the options it was printed with
           check [file] [--fail-on errors|policy|all]
                                             preflight a job: protocol errors, and with
                                             --fail-on policy, legal output this driver should

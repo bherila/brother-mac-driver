@@ -20,12 +20,11 @@ public struct XL2HBBackend: PDLBackend {
 
     public init(options: JobOptions) {
         self.options = options
-        separation = XL2HBSeparation(mono: options.colorMode == .mono, tonerSave: options.tonerSave)
+        separation = XL2HBSeparation(options)
     }
 
     public mutating func beginJob(to sink: inout some ByteSink) throws {
-        let settings = XL2HBSettings(colorMode: options.colorMode, jobTime: options.jobTime)
-        try sink.write(XL2HBJob.pjlHeader(settings) + XL2HBJob.sessionHeader)
+        try sink.write(XL2HBJob.pjlHeader(XL2HBSettings(options)) + XL2HBJob.sessionHeader)
         jobOpen = true
     }
 

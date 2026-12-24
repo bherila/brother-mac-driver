@@ -85,10 +85,10 @@ which makes XL2HB a second way to reach an MFC-9330CDW.
 `scripts/xl2hb-corpus.py` builds the pages used since: flat white, black, cyan, magenta, yellow,
 red and 50% grey; a page of single runs, rectangles and rows built to separate the encoder's token
 choices; and a page of halftoned gradients on every plane, colour blocks and isolated dots. That is
-nine jobs, about 13 MB, 77,384 compressed rows, all at default settings. Another 46 keep a small
+nine jobs, about 13 MB, 77,384 compressed rows, all at default settings. Another 49 keep a small
 off-centre mark and change one setting each: all 24 papers in `paperinfij2`, all 12 media types, the
-trays, both kinds of duplex, colour forced, grayscale, toner save, three pages. This driver's code
-reads every one of the 55 to settings and planes and writes them again as **the same bytes as
+trays, both kinds of duplex, colour forced, grayscale, toner save, the output improvements, enhanced
+black, three pages. This driver's code reads every one of the 58 to settings and planes and writes them again as **the same bytes as
 Brother's filter, whole job, byte for byte** (`XL2HBReferenceTests`, opt-in; how to run it is in the
 script).
 
@@ -171,6 +171,11 @@ the third number is 0 instead of 1, and nothing else changes.
 | Toner save | nothing in the envelope, and `ECONOMODE` stays `OFF`: the dots themselves get sparser |
 | Short-edge duplex | `DuplexPageMode=129` in place of `SimplexPageMode=0`, on both sides |
 | Long-edge duplex | `DuplexPageMode=0` likewise; and on every second page `CommentData=16` as `BeginPage`'s first attribute, with **the lines sent last first** |
+| Improve output | `LESSPAPERCURL=ON` or `FIXINTENSITYUP=ON`; the dots are the same |
+| Improve gray | `IMPROVEGRAY=ON`, and grays are made of black toner alone. This driver always makes them that way, so it neither offers the setting nor sends the `ON` |
+| Enhance black | `UCRGCRFORIMAGE=ON`, and solid black gets 0.38 C, 0.33 M and 0.33 Y underneath; dark grays do not change |
+| Brightness, contrast, saturation, colour matching | nothing in the envelope, only the dots |
+| Skip blank pages | the page is left out; in a two-sided job the next one takes its side |
 | "Fine" resolution | `APTMODE=ON4`, 4 bits per pixel and a different block format; not looked into, not used here |
 | Copies | `PageCopies` *and* the pages repeated; not used here, CUPS repeats pages itself |
 | Several pages | `BeginPage` to `EndPage` repeated inside one session. A blank page is an image with no blocks |
@@ -240,6 +245,12 @@ pixels get black toner only; elsewhere black replaces equal parts of the other t
 the pixel gets darker or closer to neutral. No spot gets more than 2.4 layers' worth. Toner save puts
 down three quarters of everything.
 
+**Adjustments.** Brightness, contrast and saturation run from -20 to 20 and act on the RGB values. Their
+size follows Brother's, measured on flat patches: 20 of brightness moves a middle gray about 60 levels
+there, and a step of contrast changes the slope by about a fiftieth. The curves are this driver's own
+and leave black and paper where they are; Brother's shift and clip. "Vivid" and "None" are this
+driver's reading of the words: 1.3 times the saturation, and no model of ink or paper at all.
+
 **Screens** (`XL2HBScreen`). Clustered dots at 106 lines per inch and 45° for K, 95 at 18.4° and 71.6°
 for C and M, 120 at 0° for Y. All repeat every 40 pixels: that is how far back the copy token reaches
 on all four planes, so an even tint costs a few bytes a line.
@@ -271,6 +282,10 @@ Details that are easy to get wrong:
 - MediaSize code 12 ("eB5Envelope") is ISO B5, 176 × 250 mm. Code 13 ("eB5Paper") is JIS B5 again.
 - A page's gray-or-colour decision is made once for the whole page. Mixing gray and RGB images on
   one page risks a visible seam where neutral content changes from black toner to composite black.
+
+- `MediaType` is a byte array whose values the language leaves to the maker. Brother's for PCL XL are not
+  known. The option sends the names XL2HB uses (`dThick`, `dEnvelopes`, …) as a guess, sits among the
+  advanced options, and leaves the attribute out for plain paper, so an ordinary job does not depend on it.
 
 **Unconfirmed on hardware:** which protocol class Brother's emulation accepts, whether custom
 media sizes are honoured, MediaSource codes for the trays, and duplex back-side orientation.
@@ -304,7 +319,8 @@ calls the language `HBP`.
 **Job.** 128 NUL bytes, then `ESC %-12345X@PJL` and `@PJL JOB NAME="…"`. Before the first page (and
 again whenever a setting changes) a page header: `ESC %-12345X@PJL`, then `SET RAS1200MODE = FALSE`,
 `SET RESOLUTION = 600`, `SET ECONOMODE = ON|OFF`, `SET SOURCETRAY = AUTO|T1|T2|MANUAL`,
-`SET MEDIATYPE = PLAIN`, `SET PAPER = LETTER|A4|…`, `SET PAGEPROTECT = AUTO`,
+`SET MEDIATYPE = PLAIN|THIN|THICK|THICKER|BOND|TRANS|ENV|ENV-THICK|ENV-THIN` (the list in brlaser
+6's `brlaser.drv`), `SET PAPER = LETTER|A4|…`, `SET PAGEPROTECT = AUTO`,
 `SET ORIENTATION = PORTRAIT`, `ENTER LANGUAGE = PCL`; then `ESC E`, `ESC &l1X` (one copy) and, for
 duplex models, `ESC &l2S`. The job ends with `ESC %-12345X@PJL`, `@PJL EOJ NAME="…"`,
 `ESC %-12345X` and a newline. Note the spaces around `=`, unlike the colour models' PJL.

@@ -65,6 +65,9 @@ extension XL2HBJob {
         } else if lines.contains("@PJL SET COLORADAPT=OFF") {
             settings.colorMode = .color
         }
+        if lines.contains("@PJL SET LESSPAPERCURL=ON") { settings.improveOutput = .lessPaperCurl }
+        if lines.contains("@PJL SET FIXINTENSITYUP=ON") { settings.improveOutput = .fixIntensity }
+        settings.enhanceBlack = lines.contains("@PJL SET UCRGCRFORIMAGE=ON")
         let prefix = "@PJL SET JOBTIME = \""
         if let line = lines.first(where: { $0.hasPrefix(prefix) && $0.hasSuffix("\"") && $0.count > prefix.count }) {
             settings.jobTime = String(line.dropFirst(prefix.count).dropLast())
