@@ -109,7 +109,9 @@ def main(filter_path):
     whole("no pages at all", SYNC, 1, "ERROR: No pages found")
     incomplete = "ERROR: Raster data ended in an incomplete or invalid page header"
     whole("cut off inside the second page's header", SYNC + PAGE + header()[:900], 1, incomplete)
-    whole("second page's header is invalid", SYNC + PAGE + bytes(1796), 1, incomplete)
+    # Linux's libcups refuses an all-zero header; Apple's hands it over and the filter refuses it. The
+    # words differ, and either is right: the job must fail and say so.
+    whole("second page's header is invalid", SYNC + PAGE + bytes(1796), 1, "ERROR: ")
     whole("cut off inside the second page's rows", SYNC + PAGE + PAGE[:100000], 1, "ERROR: Raster data ended early")
 
     # Nobody left to read the log: the job matters more than the log line.
