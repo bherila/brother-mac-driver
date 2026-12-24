@@ -5,6 +5,8 @@ public struct PrinterModel: Sendable, Equatable {
         case pclxl
         /// Brother's host-based mono format, 1-bit black.
         case mono
+        /// Brother's host-based colour format, four 1-bit planes halftoned here.
+        case xl2hb
     }
 
     /// Unprintable border in points.
@@ -34,7 +36,7 @@ public struct PrinterModel: Sendable, Equatable {
     /// Whether output has been checked on a real unit of this model.
     public let verified: Bool
 
-    public var color: Bool { backend == .pclxl }
+    public var color: Bool { backend != .mono }
     public var makeAndModel: String { "Brother \(name)" }
 
     /// File name for the generated PPD, without extension.
@@ -64,6 +66,18 @@ extension PrinterModel {
         PrinterModel(
             name: "HL-3170CDW series", backend: .pclxl, duplex: true, inputSlots: traySlots,
             mediaNames: nil, margins: nil, pagesPerMinute: 22, verified: false),
+        // Host-based colour: these take XL2HB and nothing else (bherila/brother-mac-driver#21). Brother's
+        // Linux packages for all three carry the very same filter binary and tables, which is the
+        // evidence that one encoder serves them. Names follow the same expectation as above.
+        PrinterModel(
+            name: "HL-3140CW series", backend: .xl2hb, duplex: false, inputSlots: traySlots,
+            mediaNames: nil, margins: nil, pagesPerMinute: 18, verified: false),
+        PrinterModel(
+            name: "HL-3150CDW series", backend: .xl2hb, duplex: true, inputSlots: traySlots,
+            mediaNames: nil, margins: nil, pagesPerMinute: 18, verified: false),
+        PrinterModel(
+            name: "MFC-9130CW", backend: .xl2hb, duplex: false, inputSlots: traySlots,
+            mediaNames: nil, margins: nil, pagesPerMinute: 18, verified: false),
         // Sizes and margins as used by the brlaser project for this family.
         PrinterModel(
             name: "HL-2140 series", backend: .mono, duplex: false, inputSlots: traySlots,

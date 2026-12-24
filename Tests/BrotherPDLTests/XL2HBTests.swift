@@ -3,7 +3,7 @@ import Testing
 
 @testable import BrotherPDL
 
-// The XL2HB prototype (bherila/brother-mac-driver#21) against what Brother's own HL-3140CW Linux filter
+// The XL2HB format code (bherila/brother-mac-driver#21) against what Brother's own HL-3140CW Linux filter
 // wrote for the same pixels. The byte strings below are rows and envelopes that filter produced
 // from synthetic pages, run as `scripts/xl2hb-corpus.py` describes; `docs/protocol-notes.md`
 // says what was run. Matching them is evidence about Brother's encoder, not about a printer.
@@ -205,36 +205,83 @@ private func encode(_ row: [UInt8], _ codec: XL2HBPlaneCodec) -> [UInt8] {
         return [rows, rows, rows, rows]
     }
 
-    @Test func aWhitePageIsBrothersEnvelopeByteForByte() throws {
+    private func job(_ pages: [XL2HBJob.PlanarPage], colorMode: JobOptions.ColorMode = .auto) throws -> [UInt8] {
         var sink = ByteBuffer()
-        try XL2HBJob.write(page: .letter, planes: blankPlanes(.letter), jobTime: "0", to: &sink)
-        #expect(sink.bytes == Self.whiteLetterPage)
+        try XL2HBJob.write(pages, settings: XL2HBSettings(colorMode: colorMode, jobTime: "0"), to: &sink)
+        return sink.bytes
     }
 
-    @Test func aJobDecodesBackToItsPlanes() throws {
-        let page = XL2HBPage.letter
-        var planes = blankPlanes(page)
+    @Test func aWhitePageIsBrothersEnvelopeByteForByte() throws {
+        #expect(try job([.init(page: .letter, planes: blankPlanes(.letter))]) == Self.whiteLetterPage)
+    }
+
+    // `BeginPage`, up to and including its operator, for one setting changed at a time.
+    static let pageHeaders: [(String, @Sendable (inout XL2HBPage) -> Void, String)] = [
+        ("short edge", { $0.duplex = .shortEdge },
+         "c000f828 c001f826 c000f825 c8c00864526567756c6172f827 c081f835 43"),
+        ("long edge, back", { $0.duplex = .longEdge; $0.bottomUp = true },
+         "c010f881 c000f828 c001f826 c000f825 c8c00864526567756c6172f827 c000f835 43"),
+        ("tray 1", { $0.source = .tray1 },
+         "c000f828 c1e903f826 c000f825 c8c00864526567756c6172f827 c000f834 43"),
+        ("a size sent by name", { $0.paper = XL2HBPaper.byName["EnvYou4"]! },
+         "c000f828 c001f826 c8c00b456e76656c6f7065202334f825 c8c00864526567756c6172f827 c000f834 43"),
+        ("a size sent by its dimensions", { $0.paper = XL2HBPaper.byName["B6"]! },
+         "c000f828 c001f826 d1fc041c07f82f c002f830 c8c00864526567756c6172f827 c000f834 43"),
+    ]
+
+    @Test func pageSettingsAreSpelledAsBrothersFilterSpellsThem() {
+        for (name, change, expected) in Self.pageHeaders {
+            var page = XL2HBPage.letter
+            change(&page)
+            let bytes = hex(expected)
+            #expect(Array(XL2HBJob.pageHeader(page, mono: false).prefix(bytes.count)) == bytes, "\(name)")
+        }
+    }
+
+    @Test func grayscaleJobsSayWhatBrothersSay() {
+        let text = String(decoding: XL2HBJob.pjlHeader(XL2HBSettings(colorMode: .mono, jobTime: "0")), as: UTF8.self)
+        #expect(
+            text == "\u{1B}%-12345X@PJL \n@PJL SET JOBTIME = \"0\"\n@PJL SET ECONOMODE=OFF\n@PJL SET RENDERMODE=GRAYSCALE\n"
+                + "@PJL SET COLORADAPT=OFF\n@PJL SET LESSPAPERCURL=OFF\n@PJL SET FIXINTENSITYUP=OFF\n"
+                + "@PJL SET APTMODE=OFF\n@PJL SET RESOLUTION=600\n@PJL ENTER LANGUAGE=XL2HB\n) BROTHER XL2HB;1;0\n")
+        #expect(XL2HBJob.imageComment(mono: true).prefix(3) == [0, 3, 0])
+        #expect(XL2HBJob.imageComment(mono: false).prefix(3) == [0, 3, 1])
+    }
+
+    @Test func aJobDecodesBackToItsPagesAndSettings() throws {
+        // Small made-up sheets, so that a page is quick; the second is a turned-round back.
+        var front = XL2HBPage(paper: XL2HBPaper(size: .custom(width: 300, height: 400), width: 4928, height: 40))
+        front.duplex = .longEdge
+        front.mediaType = "dThick"
+        front.source = .manual
+        var back = front
+        back.bottomUp = true
+        var planes = blankPlanes(front)
         planes[0][10] = row(0..<4900)
         planes[1][10] = row(1000..<1100)
-        planes[2][4000] = row(4892..<4900)
-        planes[3][6399] = row(0..<8, 16..<24)
-        var sink = ByteBuffer()
-        try XL2HBJob.write(page: page, planes: planes, jobTime: "0", to: &sink)
-        let decoded = try XL2HBJob.decode(sink.bytes)
-        #expect(decoded.width == 4928 && decoded.height == 6400 && decoded.bytesPerRow == 616)
-        #expect(decoded.planes == planes)
+        planes[2][30] = row(4892..<4900)
+        planes[3][39] = row(0..<8, 16..<24)
+        let pages = [XL2HBJob.PlanarPage(page: front, planes: planes), .init(page: back, planes: planes)]
+        let bytes = try job(pages, colorMode: .color)
+        #expect(XL2HBJob.recognizes(bytes))
+        let decoded = try XL2HBJob.decode(bytes)
+        #expect(decoded.pages == pages)
+        #expect(decoded.settings == XL2HBSettings(colorMode: .color, jobTime: "0"))
+
+        // The back goes out last line first: its first block is the front's last.
+        let starts = try PCLXLReader.parse(bytes).operators.filter { PCLXLOperator(rawValue: $0.tag) == .readImage }
+            .map { [$0[.commentData]?.intValue, $0[.startLine]?.intValue] }
+        #expect(starts == [[1, 10], [0, 10], [2, 30], [3, 39], [3, 0], [2, 9], [1, 29], [0, 29]])
     }
 
     /// A one-line job, then the same job with `StartLine` rewritten as a signed -1 or the image's
     /// size as a signed negative: each must be refused, not trap (found by review of #36).
     @Test func damagedGeometryIsReportedRatherThanTrapping() throws {
-        let page = XL2HBPage(width: 64, height: 4)
+        let page = XL2HBPage(paper: XL2HBPaper(size: .custom(width: 300, height: 400), width: 64, height: 4))
         var planes = blankPlanes(page)
         planes[0][1] = [UInt8](repeating: 0xFF, count: page.bytesPerRow)
-        var sink = ByteBuffer()
-        try XL2HBJob.write(page: page, planes: planes, jobTime: "0", to: &sink)
-        let job = sink.bytes
-        #expect(try XL2HBJob.decode(job).planes == planes)
+        let job = try job([.init(page: page, planes: planes)])
+        #expect(try XL2HBJob.decode(job).pages.first?.planes == planes)
 
         func replacing(_ old: [UInt8], with new: [UInt8]) throws -> [UInt8] {
             let range = try #require(job.firstRange(of: old))
@@ -244,36 +291,43 @@ private func encode(_ row: [UInt8], _ codec: XL2HBPlaneCodec) -> [UInt8] {
         }
         // uint16 1 for StartLine (attribute 109) becomes sint16 -1.
         let negativeStart = try replacing([0xC1, 0x01, 0x00, 0xF8, 109], with: [0xC3, 0xFF, 0xFF, 0xF8, 109])
-        #expect(throws: PCLXLError.self) { try XL2HBJob.decode(negativeStart) }
         // uint16 4 for SourceHeight (attribute 107) becomes sint16 -4.
         let negativeHeight = try replacing([0xC1, 0x04, 0x00, 0xF8, 107], with: [0xC3, 0xFC, 0xFF, 0xF8, 107])
-        #expect(throws: PCLXLError.self) { try XL2HBJob.decode(negativeHeight) }
         // uint16 64 for SourceWidth (attribute 108) becomes uint32 4 GB.
         let hugeWidth = try replacing([0xC1, 0x40, 0x00, 0xF8, 108], with: [0xC2, 0xF8, 0xFF, 0xFF, 0xFF, 0xF8, 108])
-        #expect(throws: PCLXLError.self) { try XL2HBJob.decode(hugeWidth) }
+        for damaged in [negativeStart, negativeHeight, hugeWidth] {
+            #expect(throws: PCLXLError.self) { try XL2HBJob.decode(damaged) }
+            #expect(XL2HBValidator.check(job: damaged).hasErrors)
+        }
     }
 }
 
-/// Brother's own jobs, decoded to planes and re-encoded here, must come back byte for byte.
+/// Brother's own jobs, decoded to settings and planes and written again here, must come back byte
+/// for byte, and our preflight must have nothing against them.
 ///
 /// Opt-in: it needs jobs from Brother's filter, which only runs on Linux x86 and is not kept in
 /// this repository. `scripts/xl2hb-corpus.py` makes them; point `XL2HB_REFERENCE_DIR` at its output.
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["XL2HB_REFERENCE_DIR"] != nil))
 struct XL2HBReferenceTests {
-    @Test func everyReferenceJobReEncodesByteForByte() throws {
-        let directory = try #require(ProcessInfo.processInfo.environment["XL2HB_REFERENCE_DIR"])
-        let names = try FileManager.default.contentsOfDirectory(atPath: directory)
-            .filter { $0.hasSuffix(".xl2hb") }.sorted()
-        #expect(!names.isEmpty, "no .xl2hb jobs in \(directory)")
-        for name in names {
-            let job = try #require(FileManager.default.contents(atPath: "\(directory)/\(name)").map { [UInt8]($0) })
-            let decoded = try XL2HBJob.decode(job)
-            // Letter, at Brother's default settings, is the only configuration compared.
-            #expect(decoded.width == 4928 && decoded.height == 6400, "\(name) is not a Letter page")
-            var sink = ByteBuffer()
-            try XL2HBJob.write(page: .letter, planes: decoded.planes, jobTime: "0", to: &sink)
-            let matched = sink.bytes == job
-            #expect(matched, "\(name): \(job.count) bytes from Brother, \(sink.bytes.count) re-encoded")
-        }
+    static let directory = ProcessInfo.processInfo.environment["XL2HB_REFERENCE_DIR"] ?? "."
+    static let jobs = ((try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? [])
+        .filter { $0.hasSuffix(".xl2hb") }.sorted()
+
+    @Test func theCorpusIsThere() {
+        // What scripts/xl2hb-corpus.py writes. An empty directory must not pass for a clean run.
+        #expect(Self.jobs.count == 55, "\(Self.jobs.count) jobs in \(Self.directory)")
+    }
+
+    @Test(arguments: jobs)
+    func aReferenceJobIsWrittenBackByteForByte(name: String) throws {
+        let job = try #require(FileManager.default.contents(atPath: "\(Self.directory)/\(name)").map { [UInt8]($0) })
+        let decoded = try XL2HBJob.decode(job)
+        var sink = ByteBuffer()
+        try XL2HBJob.write(decoded.pages, settings: decoded.settings, to: &sink)
+        let matched = sink.bytes == job
+        #expect(matched, "\(name): \(job.count) bytes from Brother, \(sink.bytes.count) written here")
+        // Coverage notes are allowed: the corpus has one paper this driver does not offer.
+        let findings = XL2HBValidator.check(job: job)
+        #expect(!findings.hasPolicyViolations, "\(name): \(findings)")
     }
 }

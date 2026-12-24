@@ -170,6 +170,7 @@ extension JobOptions {
         case "Manual": inputSlot = .manual
         default: inputSlot = .auto
         }
+        mediaType = ppd.choice("MediaType").flatMap(MediaType.init) ?? .plain
         tonerSave = ppd.choice("BRTonerSaveMode") == "ON"
         compression = ppd.choice("BRCompression") == "DeltaRow" ? .deltaRow : .rle
         brotherPJL = ppd.choice("BRPJL") != "OFF"

@@ -22,7 +22,7 @@ every model and stays false until a sheet with that model's name on it comes out
 
 | Path | What lives there |
 |---|---|
-| `Sources/BrotherPDL` | The printer languages: PCL XL and Brother's host-based mono format, their readers, their validators, the PPD generator, the media table. Pure Swift, no CUPS, almost no Foundation — which is what makes it testable anywhere. |
+| `Sources/BrotherPDL` | The printer languages: PCL XL, Brother's host-based mono format and its host-based colour format XL2HB, their readers, their validators, the PPD generator, the media table. Pure Swift, no CUPS, almost no Foundation — which is what makes it testable anywhere. |
 | `Sources/rastertobrother` | The CUPS filter. CUPS raster in, printer bytes out. Everything CUPS-shaped lives here. |
 | `Sources/pxltool` | Developer tool: `dump`, `render`, `compare`, `check`, `ppd`, `testpdf`, `usb-probe`, `usb-send`, `redact`. |
 | `Sources/CCUPS`, `Sources/CCUPSShim` | The system `libcups` and C wrappers for its PPD API, which Swift cannot call directly. |
@@ -135,10 +135,17 @@ A change to an encoder that no check notices is a change without evidence. Add t
 `scripts/xl2hb-reference.sh` is not a check but a source of evidence: it runs Brother's own Linux
 filter as a byte-exact reference for XL2HB ([#21](https://github.com/bherila/brother-mac-driver/issues/21)),
 which is how the facts in `docs/protocol-notes.md` about that format were established. It needs a
-Linux x86 host and so is deliberately outside CI. `scripts/xl2hb-corpus.py` drives it over a set of
-full-size synthetic pages; with `XL2HB_REFERENCE_DIR` pointing at its output, `XL2HBReferenceTests`
-re-encodes every job with the prototype in `Sources/BrotherPDL/XL2HB/` and requires Brother's bytes
-back exactly. CI only runs the fixed vectors in `XL2HBTests`, taken from the same filter.
+Linux x86 host and so is deliberately outside CI. `scripts/xl2hb-corpus.py` drives it over full-size
+synthetic pages and every setting this driver offers; with `XL2HB_REFERENCE_DIR` pointing at its
+output, `XL2HBReferenceTests` reads every job, writes it again with `Sources/BrotherPDL/XL2HB/` and
+requires Brother's bytes back exactly. **Run it after any change to how that format is written**: CI
+only runs the fixed vectors in `XL2HBTests`, taken from the same filter.
+
+What the reference cannot answer for is the colour. `XL2HBSeparation` and `XL2HBScreen` are this
+project's own on purpose — Brother's matching is compiled into its filter and its screens are its
+own files, and neither may be copied in. `pxltool compare` therefore re-derives the dots of an XL2HB
+job with the driver's own code: that shows the job carries what was meant, where it was meant, and
+nothing about whether the colours are good. Only a printed page can say that.
 
 ## Conventions
 

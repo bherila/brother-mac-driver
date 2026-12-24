@@ -112,6 +112,25 @@ import Testing
         #expect(options("HL-3170CDW") == options("MFC-9330CDW"))
     }
 
+    // MARK: Host-based colour models
+
+    @Test func hostBasedModelsOfferMediaTypesAndNoPCLXLOptions() {
+        for name in ["HL-3140CW", "HL-3150CDW", "MFC-9130CW"] {
+            let model = PrinterModel.named(name)!
+            let lines = PPDGenerator.ppd(for: model).split(separator: "\n").map(String.init)
+            #expect(model.backend == .xl2hb && model.color)
+            #expect(lines.contains("*BRBackend: \"xl2hb\"") && lines.contains("*ColorDevice: True"))
+            let types = lines.filter { $0.hasPrefix("*MediaType ") }.map { String($0.dropFirst(11).prefix { $0 != "/" }) }
+            #expect(types == JobOptions.MediaType.allCases.map(\.rawValue))
+            #expect(lines.contains("*DefaultMediaType: Plain"))
+            for keyword in ["BRCompression", "BRPJL", "BRErrorPage"] {
+                let offered = lines.contains { $0.hasPrefix("*OpenUI *\(keyword)/") }
+                #expect(!offered, "\(keyword)")
+            }
+            #expect(lines.contains { $0.hasPrefix("*OpenUI *Duplex/") } == (name == "HL-3150CDW"))
+        }
+    }
+
     // MARK: Mono models
 
     var monoLines: [Substring] {

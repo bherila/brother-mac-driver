@@ -1,10 +1,14 @@
 #!/bin/bash
 # Runs Brother's own Linux filter as a reference encoder for XL2HB, the host-based colour
-# language this driver does not implement yet (issue #21).
+# language (issue #21).
 #
 # usage: scripts/xl2hb-reference.sh <input.ppm> [output.xl2hb] [-- <filter options>]
 #        scripts/xl2hb-reference.sh --setup      # fetch and install the reference only
 #        scripts/xl2hb-reference.sh --manifest   # print what a run here would actually execute
+#
+#   XL2HB_SETTINGS="PageSize=A4 BRDuplex=DuplexTumble" changes the driver's settings for the run,
+#     by the names in its own settings file (inf/br*rc). The PPM must be the size inf/paperinfij2
+#     gives for the paper.
 #
 # Why this exists: XL2HB has no public specification. Brother ships a filter that turns a PPM
 # into an XL2HB job, so it can answer "what should these pixels encode to" byte for byte, which
@@ -24,7 +28,7 @@ set -euo pipefail
 # different name; this one is pinned so a changed upload is noticed rather than silently used.
 model="hl3140cw"
 package="${model}lpr-1.1.2-1.i386.deb"
-url="https://www.brother.com/pub/bsc/linux/dlf/$package"
+url="https://download.brother.com/pub/com/linux/linux/packages/$package"
 sha256="601f392b52ed7080f71b780181823bb8f6abfd0591146b452ba1f23e21f9f865"
 
 root="${BROTHER_ROOT:-/opt/brother/Printers/$model}"
@@ -83,9 +87,25 @@ run() {
         echo "cannot read '$input'" >&2
         exit 1
     fi
+    local settings="$root/inf/br${model}rc"
+    if [[ -n "${XL2HB_SETTINGS:-}" ]]; then
+        settings="$(mktemp)"
+        # shellcheck disable=SC2064  # the name is wanted as it is now, not when the trap runs
+        trap "rm -f '$settings'" RETURN
+        cp "$root/inf/br${model}rc" "$settings"
+        local setting
+        for setting in $XL2HB_SETTINGS; do
+            # A setting the file lacks is added: BRDuplex is one, this model having no duplexer.
+            if grep -q "^${setting%%=*}=" "$settings"; then
+                sed -i "s|^${setting%%=*}=.*|$setting|" "$settings"
+            else
+                printf '%s\n' "$setting" >>"$settings"
+            fi
+        done
+    fi
     # JOBTIME carries the wall clock, so two runs of the same page differ in the PJL header and
     # nowhere else. It is blanked here, which is what makes this a byte-exact reference.
-    "$filter" -pi "$root/inf/paperinfij2" -rc "$root/inf/br${model}rc" "$@" <"$input" \
+    "$filter" -pi "$root/inf/paperinfij2" -rc "$settings" "$@" <"$input" \
         | sed 's/@PJL SET JOBTIME = "[0-9]*"/@PJL SET JOBTIME = "0"/' >"$output"
     echo "$output: $(wc -c <"$output" | tr -d ' ') bytes of XL2HB from $input" >&2
     # Both ends of the run, so a claim about what these bytes mean can be checked against the

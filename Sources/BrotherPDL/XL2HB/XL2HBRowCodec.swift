@@ -1,6 +1,6 @@
 /// One plane's row compression in Brother's XL2HB (`CompressMode=1` inside a Brother XL2HB stream).
 ///
-/// PROTOTYPE (bherila/brother-mac-driver#21). Everything here was worked out by running Brother's own
+/// Everything here (bherila/brother-mac-driver#21) was worked out by running Brother's own
 /// Linux filter on synthetic pages and reading what it wrote (`scripts/xl2hb-reference.sh`,
 /// `scripts/xl2hb-corpus.py`); `docs/protocol-notes.md` records how. It agrees byte for byte with
 /// that filter on every row tried. No printer has been shown one of these jobs.
@@ -105,6 +105,7 @@ public struct XL2HBPlaneCodec: Sendable, Equatable {
             }
         }
         flushLiteral(upTo: count)
+        writer.align()
         output.append(contentsOf: writer.bytes)
     }
 
@@ -161,16 +162,23 @@ public struct XL2HBPlaneCodec: Sendable, Equatable {
 
     static func symbols(of row: UnsafeRawBufferPointer, bits: Int) -> [Int] {
         let count = (row.count * 8 + bits - 1) / bits
-        var symbols = [Int](repeating: 0, count: count)
-        for index in 0..<count {
-            var value = 0
-            for bit in index * bits..<(index + 1) * bits {
-                let byte = bit >> 3
-                value = value << 1 | (byte < row.count ? Int(row[byte] >> (7 - UInt8(bit & 7))) & 1 : 0)
+        return [Int](unsafeUninitializedCapacity: count) { symbols, initialized in
+            // Bits not yet handed out sit at the bottom of `window`; past the row's end it is fed zeros.
+            var window: UInt64 = 0
+            var available = 0
+            var next = 0
+            let mask = (UInt64(1) << UInt64(bits)) - 1
+            for index in 0..<count {
+                while available < bits {
+                    window = window << 8 | (next < row.count ? UInt64(row[next]) : 0)
+                    next += 1
+                    available += 8
+                }
+                available -= bits
+                symbols.initializeElement(at: index, to: Int(window >> UInt64(available) & mask))
             }
-            symbols[index] = value
+            initialized = count
         }
-        return symbols
     }
 
     static func bytes(of symbols: [Int], bits: Int, byteCount: Int) -> [UInt8] {
@@ -188,20 +196,22 @@ public struct XL2HBPlaneCodec: Sendable, Equatable {
 
 struct BitWriter {
     private(set) var bytes: [UInt8] = []
-    private var used = 8
+    private var pending: UInt64 = 0
+    private var pendingBits = 0
 
     mutating func bits(_ value: Int, _ count: Int) {
-        for shift in stride(from: count - 1, through: 0, by: -1) {
-            if used == 8 {
-                bytes.append(0)
-                used = 0
-            }
-            if value >> shift & 1 == 1 { bytes[bytes.count - 1] |= 0x80 >> UInt8(used) }
-            used += 1
+        pending = pending << UInt64(count) | UInt64(value) & ((1 << UInt64(count)) - 1)
+        pendingBits += count
+        while pendingBits >= 8 {
+            pendingBits -= 8
+            bytes.append(UInt8(truncatingIfNeeded: pending >> UInt64(pendingBits)))
         }
     }
 
-    mutating func align() { used = 8 }
+    /// Fills the current byte with zero bits.
+    mutating func align() {
+        if pendingBits > 0 { bits(0, 8 - pendingBits) }
+    }
 
     /// Extension bytes for a field that hit its maximum: each is added to it, 255 meaning another follows.
     mutating func extendCount(_ remainder: Int) {
@@ -224,15 +234,15 @@ struct BitReader {
 
     var byteOffset: Int { (bitOffset + 7) >> 3 }
 
+    /// Up to 24 bits, so they and the ones before them in the first byte fit one word.
     mutating func bits(_ count: Int) throws -> Int {
-        var value = 0
-        for _ in 0..<count {
-            let byte = bitOffset >> 3
-            guard byte < bytes.count else { throw PCLXLError.truncated(offset: byte) }
-            value = value << 1 | Int(bytes[bytes.startIndex + byte] >> (7 - UInt8(bitOffset & 7))) & 1
-            bitOffset += 1
-        }
-        return value
+        let first = bitOffset >> 3
+        let end = (bitOffset + count + 7) >> 3
+        guard end <= bytes.count else { throw PCLXLError.truncated(offset: bytes.count) }
+        var window = 0
+        for index in first..<end { window = window << 8 | Int(bytes[bytes.startIndex + index]) }
+        bitOffset += count
+        return window >> (end * 8 - bitOffset) & ((1 << count) - 1)
     }
 
     mutating func align() { bitOffset = (bitOffset + 7) & ~7 }

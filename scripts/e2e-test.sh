@@ -43,6 +43,10 @@ cases=(
     "MFC-9330CDW|tray-tonersave|--gray yes|InputSlot=Tray1 BRTonerSaveMode=ON|ECONOMODE=ON|gray8"
     "MFC-9330CDW|envelope|--size EnvDL --gray yes|PageSize=EnvDL InputSlot=Manual|MediaSource=manualFeed(2)|gray8"
     "MFC-9330CDW|custom-size|--size 3x5 --gray yes|PageSize=3x5|CustomMediaSize=[762, 1270]|gray8"
+    "HL-3140CW-series|xl2hb|--pages 1||MediaSize=letter(0)|xl2hb"
+    "HL-3150CDW-series|xl2hb-duplex|--size A4 --pages 3|PageSize=A4 Duplex=DuplexNoTumble|BeginPage CommentData=16|xl2hb"
+    "HL-3150CDW-series|xl2hb-media|--size EnvYou4 --gray yes|PageSize=EnvYou4 MediaType=EnvThick InputSlot=Manual|MediaType=\"dEnvthick\"|xl2hb"
+    "MFC-9130CW|xl2hb-gray|--gray yes|ColorModel=Gray BRTonerSaveMode=ON|RENDERMODE=GRAYSCALE|xl2hb"
     "HL-2140-series|mono|--pages 2 --gray yes||@PJL SET PAPER = LETTER|black1"
     "HL-2140-series|mono-a4-tray|--size A4 --gray yes|PageSize=A4 InputSlot=Tray1 BRTonerSaveMode=ON|@PJL SET SOURCETRAY = T1|black1"
     "HL-2140-series|mono-colour-input|--pages 1|PageSize=Legal|@PJL SET PAPER = LEGAL|black1"
@@ -64,7 +68,7 @@ for entry in "${cases[@]}"; do
 
     PPD="$ppd" "$filter" 1 e2e "$name" 1 "$job_options" "$work/$name.ras" >"$work/$name.pxl" 2>"$work/$name.filter.log"
 
-    # PCL XL jobs are checked through their disassembly; the mono format is mostly text up front.
+    # PCL XL and XL2HB jobs are checked through their disassembly; the mono format is mostly text up front.
     if [[ "$expect_format" == black1 ]]; then
         # head first: cutting a pipe short would fail the pipeline under pipefail.
         head -c 2000 "$work/$name.pxl" | LC_ALL=C tr -d '\000' >"$work/$name.dump"

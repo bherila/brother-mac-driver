@@ -1,8 +1,8 @@
 /// The image data of an XL2HB page: per-plane blocks of compressed rows, in the order Brother's
 /// filter sends them.
 ///
-/// PROTOTYPE (bherila/brother-mac-driver#21). Observed from Brother's Linux filter for the HL-3140CW;
-/// see `XL2HBPlaneCodec` and `docs/protocol-notes.md`. Nothing here is wired into the CUPS filter.
+/// Observed from Brother's Linux filter for the HL-3140CW (bherila/brother-mac-driver#21); see
+/// `XL2HBPlaneCodec` and `docs/protocol-notes.md`.
 ///
 /// Each `ReadImage` carries `StartLine`, `BlockHeight`, `CompressMode=1` and `CommentData=<plane>`,
 /// then one block:
@@ -34,6 +34,7 @@ public enum XL2HBBlock {
 
     public static func encode(codec: XL2HBPlaneCodec, bytesPerRow: Int, rows: [[UInt8]]) -> [UInt8] {
         var block: [UInt8] = []
+        block.reserveCapacity(headerLength + rows.reduce(0) { $0 + framedLength($1) } + 3)
         func be16(_ value: Int) { block += [UInt8(value >> 8 & 0xFF), UInt8(value & 0xFF)] }
         let length = headerLength + rows.reduce(0) { $0 + framedLength($1) } + 3
         be16(method)
@@ -103,38 +104,74 @@ public enum XL2HBBlock {
 /// (C, M, Y, K under the reading in `docs/protocol-notes.md`). A plane's open block is sent when a
 /// line with nothing on that plane arrives, when it reaches `XL2HBBlock.closeAtFramedBytes`, or
 /// at the end of the page. Lines with nothing on a plane are not sent for it at all.
+///
+/// With `bottomUp`, the last line fed is the first one sent, which is how the back of a long-edge
+/// duplex sheet goes out. That needs the whole page before the first block, so its rows are held —
+/// compressed, which is a few megabytes for a full page — until `finish`.
 public struct XL2HBImageEncoder {
     public static let planeOrder = [1, 2, 3, 0]
 
     public let bytesPerRow: Int
+    private let bottomUp: Bool
     private var line = 0
     private var open: [(start: Int, rows: [[UInt8]], framed: Int)?] = [nil, nil, nil, nil]
-    private var scratch: [UInt8] = []
+    /// Compressed rows waiting for the end of a bottom-up page, four planes to a line.
+    private var held: [[UInt8]] = []
 
-    public init(bytesPerRow: Int) { self.bytesPerRow = bytesPerRow }
+    public init(bytesPerRow: Int, bottomUp: Bool = false) {
+        self.bytesPerRow = bytesPerRow
+        self.bottomUp = bottomUp
+    }
 
     /// `planes[n]` is plane n's row for this line, `bytesPerRow` bytes, 1 bit per pixel, MSB first.
     public mutating func writeLine(_ planes: [UnsafeRawBufferPointer], to sink: inout some ByteSink) throws {
         precondition(planes.count == 4 && planes.allSatisfy { $0.count == bytesPerRow })
+        // An empty array stands for a row with no ink; a compressed row is never empty.
+        var rows: [[UInt8]] = [[], [], [], []]
+        for plane in 0..<4 where planes[plane].contains(where: { $0 != 0 }) {
+            XL2HBPlaneCodec.forPlane[plane].encode(row: planes[plane], into: &rows[plane])
+        }
+        if bottomUp {
+            held += rows
+        } else {
+            try append(rows[...], to: &sink)
+        }
+    }
+
+    /// A line with no ink on any plane.
+    public mutating func writeBlankLine(to sink: inout some ByteSink) throws {
+        if bottomUp {
+            held += [[], [], [], []]
+        } else {
+            try append([[], [], [], []], to: &sink)
+        }
+    }
+
+    /// Sends what is still open. A bottom-up page is sent here, and must have been fed every line.
+    public mutating func finish(to sink: inout some ByteSink) throws {
+        for start in stride(from: held.count - 4, through: 0, by: -4) {
+            try append(held[start..<start + 4], to: &sink)
+        }
+        held = []
+        for plane in Self.planeOrder { try flush(plane, to: &sink) }
+    }
+
+    private mutating func append(_ rows: ArraySlice<[UInt8]>, to sink: inout some ByteSink) throws {
         for plane in Self.planeOrder {
-            let row = planes[plane]
-            guard row.contains(where: { $0 != 0 }) else {
+            let row = rows[rows.startIndex + plane]
+            guard !row.isEmpty else {
                 try flush(plane, to: &sink)
                 continue
             }
-            scratch.removeAll(keepingCapacity: true)
-            XL2HBPlaneCodec.forPlane[plane].encode(row: row, into: &scratch)
+            // Taken out while it is changed, so that its rows are appended to and not copied.
             var block = open[plane] ?? (start: line, rows: [], framed: 0)
-            block.rows.append(scratch)
-            block.framed += XL2HBBlock.framedLength(scratch)
+            open[plane] = nil
+            block.rows.append(row)
+            block.framed += XL2HBBlock.framedLength(row)
             open[plane] = block
             if block.framed >= XL2HBBlock.closeAtFramedBytes { try flush(plane, to: &sink) }
         }
         line += 1
-    }
-
-    public mutating func finish(to sink: inout some ByteSink) throws {
-        for plane in Self.planeOrder { try flush(plane, to: &sink) }
     }
 
     private mutating func flush(_ plane: Int, to sink: inout some ByteSink) throws {

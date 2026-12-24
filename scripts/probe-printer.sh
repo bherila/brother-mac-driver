@@ -44,7 +44,7 @@ describe_device_id() {
     if grep -qiE '^(pclxl|pcl6|pxl)$' <<<"$commands"; then
         echo "  PCL XL (or PCL6/PXL) is present -> supported by this driver's PCL XL backend"
     elif grep -qiE '^(xl2hb|hbp)' <<<"$commands"; then
-        echo "  only host-based languages (XL2HB/HBP-style) reported -> not supported yet"
+        echo "  only host-based languages (XL2HB/HBP-style) reported -> supported only for the models in the README"
     else
         echo "  none of PCLXL/PCL6/PXL or XL2HB/HBP found; support is unclear from this device-id alone"
     fi

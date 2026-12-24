@@ -16,8 +16,8 @@ grouping of the other models is from memory of Brother's line-up and needs confi
 authoritative answer for a given unit is the `CMD:` field of its IEEE-1284 device ID
 (`lpinfo -l -v`).
 
-This driver sends PCL XL to the first family and the mono format to the third. For XL2HB there is
-only a prototype encoder, with no colour path and not wired into the filter (below).
+This driver sends PCL XL to the first family, XL2HB to the second and the mono format to the third.
+The first family takes XL2HB too, going by Brother's Linux drivers (below).
 
 ## PJL, as sent by Brother's own Linux filter
 
@@ -47,7 +47,7 @@ of `ENTER LANGUAGE=PCLXL` has to be checked on hardware (`@PJL INFO VARIABLES` l
 knows). The driver therefore sends only `ECONOMODE`, `RESOLUTION`, `RENDERMODE` and `SOURCETRAY`,
 and can switch all of them off together.
 
-## XL2HB (prototype encoder only)
+## XL2HB
 
 Everything below was read out of Brother's own Linux filter for the HL-3140CW, by running it and
 decoding what it produced. `scripts/xl2hb-reference.sh` reproduces any of it: it fetches the
@@ -57,9 +57,9 @@ a function of the input. Two runs of the same page are then byte-identical, so t
 "what should these pixels encode to" exactly. It is a 32-bit x86 binary needing only libc and
 libm, so it runs on a Linux x86 host with the 32-bit loader installed, or under `qemu-i386-static`.
 
-`Sources/BrotherPDL/XL2HB/` is a prototype built from these observations: the row compression, the
-block framing, the order blocks are sent in, and the page envelope, for 1-bit planes the caller
-supplies. It is not wired into the filter or any PPD, and it has no colour path.
+`Sources/BrotherPDL/XL2HB/` writes the format as observed here. What goes into it — how much of each
+toner a pixel gets, and which dots — is this project's own and described at the end of this section.
+**No printer has been sent any of it.**
 
 ### What was run
 
@@ -76,12 +76,21 @@ which is what Brother's own wrapper asks Ghostscript for (`-g${WIDTH}x${HEIGHT}`
 of these notes fed it 600 × 400 pages, which leaves most of the page undefined, and several of its
 conclusions were artefacts of that; they are corrected below.
 
+**The same filter serves the whole family.** Brother's Linux packages (version 1.1.2-1) for the
+HL-3150CDW, HL-3170CDW, MFC-9130CW, MFC-9140CDN, MFC-9330CDW, MFC-9340CDW and DCP-9020CDW carry a filter
+binary, a paper table and dither tables byte-identical to the HL-3140CW's (compared by checksum).
+So what holds for one holds for all as far as the bytes go — including models that also have PCL XL,
+which makes XL2HB a second way to reach an MFC-9330CDW.
+
 `scripts/xl2hb-corpus.py` builds the pages used since: flat white, black, cyan, magenta, yellow,
 red and 50% grey; a page of single runs, rectangles and rows built to separate the encoder's token
 choices; and a page of halftoned gradients on every plane, colour blocks and isolated dots. That is
-nine jobs, about 13 MB, 77,384 compressed rows. The prototype decodes every one of them to planes
-and re-encodes them to **the same bytes as Brother's filter, whole job, byte for byte**
-(`XL2HBReferenceTests`, opt-in; how to run it is in the script).
+nine jobs, about 13 MB, 77,384 compressed rows, all at default settings. Another 46 keep a small
+off-centre mark and change one setting each: all 24 papers in `paperinfij2`, all 12 media types, the
+trays, both kinds of duplex, colour forced, grayscale, toner save, three pages. This driver's code
+reads every one of the 55 to settings and planes and writes them again as **the same bytes as
+Brother's filter, whole job, byte for byte** (`XL2HBReferenceTests`, opt-in; how to run it is in the
+script).
 
 ### Observed
 
@@ -146,8 +155,38 @@ order 1, 2, 3, 0; a plane's open block is sent when a line has no ink on that pl
 framed rows reach 26988 bytes (rows totalling 26980 and 26984 stayed in one block), or at the end
 of the page.
 
-**`BeginImage`'s `CommentData`** was the same on every page, whatever planes carried ink:
-`[0, 3, 1, 1, 5, 0, 4, 1034, 1, 5, 1, 4, 532, 1, 5, 2, 4, 532, 1, 5, 3, 4, 1034]`.
+**`BeginImage`'s `CommentData`** does not depend on which planes carry ink:
+`[0, 3, 1, 1, 5, 0, 4, 1034, 1, 5, 1, 4, 532, 1, 5, 2, 4, 532, 1, 5, 3, 4, 1034]`. In a grayscale job
+the third number is 0 instead of 1, and nothing else changes.
+
+**Settings.** One changed at a time, against the default job:
+
+| Setting | What changes |
+|---|---|
+| Tray 1 | `MediaSource=1001`, as a uint16; automatic is 1 and manual 2, as ubytes |
+| Media type | the `MediaType` string: `dRegular`, `dThin`, `dThick`, `dThick2` (thicker), `dRecycled`, `dEnvelopes`, `dEnvthin`, `dEnvthick`, `dGlossy`, `dPostcard`, `dLabel`. Bond is sent as `dTransparency`, although the filter also contains `dBond` |
+| Labels | also `MediaSource=2`, even when Tray 1 was asked for |
+| Colour, not automatic | `COLORADAPT=OFF` |
+| Grayscale | `RENDERMODE=GRAYSCALE`, `COLORADAPT=OFF`, no `IMPROVEGRAY` or `UCRGCRFORIMAGE` line, only plane 0, `CommentData` as above |
+| Toner save | nothing in the envelope, and `ECONOMODE` stays `OFF`: the dots themselves get sparser |
+| Short-edge duplex | `DuplexPageMode=129` in place of `SimplexPageMode=0`, on both sides |
+| Long-edge duplex | `DuplexPageMode=0` likewise; and on every second page `CommentData=16` as `BeginPage`'s first attribute, with **the lines sent last first** |
+| "Fine" resolution | `APTMODE=ON4`, 4 bits per pixel and a different block format; not looked into, not used here |
+| Copies | `PageCopies` *and* the pages repeated; not used here, CUPS repeats pages itself |
+| Several pages | `BeginPage` to `EndPage` repeated inside one session. A blank page is an image with no blocks |
+
+**Turned-round back pages.** On the back of a long-edge sheet, line *y* of the page goes out as line
+*height − 1 − y*, each row still left to right. Turning a page round by 180° needs a mirror across as
+well, so `CommentData=16` presumably asks the printer for that; the filter's own "reverse" option
+sends the same 16 and the same order. **Interpretation, and job 32 of the visit kit is there to
+settle it**: if it is wrong, the back page comes out mirrored.
+
+**Papers.** `MediaSize` is PCL XL's number where there is one, else a string, and JIS B6 is sent as
+`CustomMediaSize=[1276, 1820]` in tenths of a millimetre. The page origin is 100, 100 for all. The
+table is `XL2HBPaper.byName`. For nine papers `SourceHeight` is 1 to 8 lines *less* than the raster the
+filter is given (A4: 6812 lines in, 6808 declared). The filter still sends ink on those last lines, and
+turns back pages round within the raster's height, not the declared one. This driver places pages
+the same way but sends nothing outside the declared height.
 
 Corrections to the first round of these notes, all from the undersized input or an unchecked
 assumption: plane 0 is *not* sent on every page (a white page sends none); `StartLine` does not
@@ -170,17 +209,15 @@ the RLE this driver already has — no PCL XL decoder reads it.
   `PCLXLValidator` until the owner's review caught it.)
 - `MediaType` travels inside the stream as a `ubyteArray` string, not in PJL. The filter's strings
   are `dRegular`, `dThin`, `dThick`, `dThick2`, `dBond`, `dRecycled`, `dEnvelopes`, `dEnvthin`,
-  `dEnvthick`, `dPostcard`, `dLabel`, `dGlossy`, `dTransparency`; only `dRegular` has been seen in a
-  job here.
+  `dEnvthick`, `dPostcard`, `dLabel`, `dGlossy`, `dTransparency`; all but `dBond` have been seen in
+  a job here.
 
 ### Not established
 
-- **The colour path**: RGB to CMYK, then halftoning against the package's dither tables (C, M, Y,
-  K in normal and toner-save variants, for 600 dpi and a "CAPT" 2400-dpi-class mode, and colour
-  matching named `Match Monitor`, `Vivid` and `None`). Without it the prototype can only send planes
-  someone else halftoned; it is the larger half of a working backend.
-- Anything other than one Letter page at default settings: other papers, media types, toner save,
-  grayscale, duplex, trays, multiple pages.
+- Whether a printer accepts any of it, and what it does with `DuplexPageMode` 0 and 129 and with
+  `CommentData=16`.
+- Brother's colour path (its matching is named `Match Monitor`, `Vivid` and `None`) and the "CAPT"
+  2400-dpi-class mode. They are not needed to print and are not reproduced.
 - Why the symbols are 10 and 20 bits, what the 26988 limit is a limit of, and whether the plane
   order, the block sizes or the encoder's choices matter to the firmware or are only how Brother's
   filter happens to work. A different, valid encoding may well print; nothing here shows it.
@@ -191,6 +228,32 @@ jobs, that shows it accepts the jobs it printed and nothing more — not that pl
 sent, nor that another encoding would be refused. Record a hardware result against the model, the
 firmware, the input, the captured job and what came out; a claim about what the format *requires*
 needs a controlled comparison that separates the competing explanations.
+
+### Toner and dots, as made by this driver
+
+None of this comes from Brother, whose colour matching is compiled into its filter and whose dither
+tables are its own files. It is a model with assumed constants, **not calibrated against any print**.
+
+**Separation** (`XL2HBSeparation`). A colour's sRGB components are turned into reflectances and those
+into dot areas with Yule and Nielsen's formula, assuming solid toner reflects 3% and n = 2. Neutral
+pixels get black toner only; elsewhere black replaces equal parts of the other three increasingly as
+the pixel gets darker or closer to neutral. No spot gets more than 2.4 layers' worth. Toner save puts
+down three quarters of everything.
+
+**Screens** (`XL2HBScreen`). Clustered dots at 106 lines per inch and 45° for K, 95 at 18.4° and 71.6°
+for C and M, 120 at 0° for Y. All repeat every 40 pixels: that is how far back the copy token reaches
+on all four planes, so an even tint costs a few bytes a line.
+
+For a sense of where this stands, the share of dots printed for a gray, in a grayscale job:
+
+| Gray (0 = black) | 32 | 64 | 96 | 128 | 160 | 192 | 224 | 240 |
+|---|---|---|---|---|---|---|---|---|
+| Brother's filter, measured | 0.84 | 0.78 | 0.72 | 0.60 | 0.51 | 0.37 | 0.23 | 0.15 |
+| This driver | 0.96 | 0.87 | 0.75 | 0.62 | 0.47 | 0.32 | 0.16 | 0.08 |
+
+Brother's is flatter: lighter in the shadows, heavier in the highlights. That is what a printer whose
+dots close up when dark and drop out when light would need, so the first printed gray ramp is
+expected to say whether this driver's curve should move the same way.
 
 ## PCL XL, as emitted by this driver
 

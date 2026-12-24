@@ -50,6 +50,16 @@ func run() throws -> Int32 {
     case "mono":
         var backend = BrotherMonoBackend(options: options)
         try printJob(raster, firstHeader: header, with: &backend)
+    case "xl2hb":
+        // Brother's own filter stamps every job with the time it was made.
+        var now = time(nil)
+        var local = tm()
+        localtime_r(&now, &local)
+        options.jobTime = String(
+            format: "%04d%02d%02d%02d%02d%02d", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday,
+            local.tm_hour, local.tm_min, local.tm_sec)
+        var backend = XL2HBBackend(options: options)
+        try printJob(raster, firstHeader: header, with: &backend)
     default:
         throw FilterError("Unknown backend \"\(backendName)\" in PPD")
     }

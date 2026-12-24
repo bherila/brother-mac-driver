@@ -44,6 +44,11 @@ public enum PPDGenerator {
         pickOne(
             &out, keyword: "InputSlot", title: "Paper Source", defaultChoice: "Auto",
             choices: model.inputSlots.map { ($0.keyword, $0.displayName, "") })
+        if model.backend == .xl2hb {
+            pickOne(
+                &out, keyword: "MediaType", title: "Media Type", defaultChoice: JobOptions.MediaType.plain.rawValue,
+                choices: JobOptions.MediaType.allCases.map { ($0.rawValue, $0.displayName, "") })
+        }
         pickOne(
             &out, keyword: "BRTonerSaveMode", title: "Toner Save Mode", defaultChoice: "OFF",
             choices: [("OFF", "Off", ""), ("ON", "On", "")])
@@ -127,7 +132,8 @@ public enum PPDGenerator {
                 ("DuplexNoTumble", "Long-Edge Binding", "<</Duplex true/Tumble false>>setpagedevice"),
                 ("DuplexTumble", "Short-Edge Binding", "<</Duplex true/Tumble true>>setpagedevice"),
             ])
-        // The printer turns the back side itself (PCL XL DuplexPageMode), so back pages arrive unrotated.
+        // Back pages arrive unrotated: a PCL XL printer turns them itself (DuplexPageMode), and the
+        // XL2HB backend turns the ones that format wants turned.
         out += "*cupsBackSide: Normal"
         out += ""
     }

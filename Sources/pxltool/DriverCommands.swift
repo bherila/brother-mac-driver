@@ -44,6 +44,10 @@ extension PxlTool {
             try compareMono(rasterPath: arguments[0], job: job)
             return
         }
+        if XL2HBJob.recognizes(job) {
+            try compareXL2HB(rasterPath: arguments[0], job: job)
+            return
+        }
         let pages = try PCLXLRenderer.pages(of: try PCLXLReader.parse(job))
 
         let descriptor = open(arguments[0], O_RDONLY)
@@ -114,6 +118,64 @@ extension PxlTool {
 
         guard index == pages.count else {
             throw ToolError.message("job has \(pages.count) pages, raster has \(index)")
+        }
+    }
+
+    /// XL2HB carries dots, not the raster's pixels, so the raster is separated and halftoned again and
+    /// the dots compared. That is the driver's own code on both sides: it shows that what was meant
+    /// to be sent is what arrived, on the right part of the sheet, and not that the colours are good.
+    private static func compareXL2HB(rasterPath: String, job: [UInt8]) throws {
+        let decoded = try XL2HBJob.decode(job)
+        let descriptor = open(rasterPath, O_RDONLY)
+        guard descriptor >= 0, let raster = cupsRasterOpen(descriptor, CUPS_RASTER_READ) else {
+            throw ToolError.message("cannot read raster '\(rasterPath)'")
+        }
+        defer {
+            cupsRasterClose(raster)
+            close(descriptor)
+        }
+
+        // The job does not say whether it saves toner: Brother's filter does it by printing fewer
+        // dots, and so does this driver. Both are tried, and whichever fits has to fit every page.
+        let mono = decoded.settings.colorMode == .mono
+        var candidates = [false, true].map { (tonerSave: $0, separation: XL2HBSeparation(mono: mono, tonerSave: $0)) }
+        var header = cups_page_header2_t()
+        var index = 0
+        while cupsRasterReadHeader2(raster, &header) != 0 {
+            guard index < decoded.pages.count else {
+                throw ToolError.message("raster has more pages than the job (\(decoded.pages.count))")
+            }
+            let geometry = try PageGeometry(header: header)
+            let page = decoded.pages[index]
+            var pixels = [UInt8](repeating: 0, count: geometry.bytesPerRow * geometry.height)
+            let read = pixels.withUnsafeMutableBytes { buffer in
+                cupsRasterReadPixels(raster, buffer.baseAddress?.assumingMemoryBound(to: UInt8.self), UInt32(buffer.count))
+            }
+            guard Int(read) == pixels.count else {
+                throw ToolError.message("page \(index + 1): raster data ended early")
+            }
+            var firstDifference = ""
+            candidates.removeAll { candidate in
+                guard let difference = page.firstDifference(from: pixels, geometry: geometry, separation: candidate.separation)
+                else { return false }
+                if firstDifference.isEmpty { firstDifference = difference }
+                return true
+            }
+            guard !candidates.isEmpty else {
+                throw ToolError.message("page \(index + 1): \(firstDifference)")
+            }
+            let images = page.planes.contains { $0.contains { $0.contains { $0 != 0 } } } ? 1 : 0
+            write(
+                "page \(index + 1): \(geometry.width)x\(geometry.height) \(geometry.format) halftoned identical "
+                    + "(\(images) images, xl2hb)",
+                to: FileHandle.standardOutput)
+            index += 1
+        }
+        guard index == decoded.pages.count else {
+            throw ToolError.message("job has \(decoded.pages.count) pages, raster has \(index)")
+        }
+        if candidates.first?.tonerSave == true {
+            write("the dots are the ones for toner save", to: FileHandle.standardError)
         }
     }
 

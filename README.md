@@ -27,10 +27,12 @@ can drive it. Serial numbers are left out of the output, so it is safe to paste 
 |---|---|---|
 | MFC-9330CDW | PCL XL | untested on hardware |
 | MFC-9340CDW, HL-3170CDW | PCL XL | untested on hardware; added because Brother lists the same PCL 6 emulation |
+| HL-3140CW, HL-3150CDW, MFC-9130CW | XL2HB (Brother host-based colour) | untested on hardware, and the colours are uncalibrated |
 | HL-2140 series | Brother host-based mono | untested on hardware |
 
 Other Brother colour lasers that accept PCL XL (PCL 6) — the probe says so — should be easy to add.
-Models that only accept Brother's host-based XL2HB language are not supported.
+Other colour models that only accept Brother's host-based XL2HB language may turn out to take what
+the three above do; the probe says when a printer reports it.
 
 ## Installing
 
@@ -64,13 +66,15 @@ app → PDF → cgpdftoraster (macOS) → rastertobrother (this project) → USB
 
 | Target | Role |
 |---|---|
-| `BrotherPDL` | Pure-Swift encoders for the printer languages (PCL XL, and Brother's host-based mono format as documented by the brlaser project), the PPD generator, and readers for both formats used to check the encoders. No CUPS dependency. |
+| `BrotherPDL` | Pure-Swift encoders for the printer languages (PCL XL, Brother's host-based mono format as documented by the brlaser project, and its host-based colour format XL2HB), the PPD generator, and readers for all three used to check the encoders. No CUPS dependency. |
 | `rastertobrother` | The CUPS filter: reads CUPS raster, writes printer data. |
 | `pxltool` | Developer tool: `dump` and `render` a print job, `compare` a job against the raster it came from, `check` a job against the printer language and this driver's own output rules, generate the `ppd` files, and draw a calibration `testpdf`. |
 | `CCUPS`, `CCUPSShim` | Module map for the `libcups` that ships with macOS, and C wrappers for its PPD API (which Swift cannot call directly). |
 
 Colour pages are sent as RGB and neutral pages as grayscale, decided once per page, so black
-text prints with black toner only. See [docs/protocol-notes.md](docs/protocol-notes.md) for what
+text prints with black toner only. For XL2HB the driver itself turns the page into dots of four
+toners, using a colour conversion and halftone screens of its own; neutral pixels are black toner
+only there too. See [docs/protocol-notes.md](docs/protocol-notes.md) for what
 is known about the printers' languages and what still needs confirming on hardware.
 
 ## Building and testing
