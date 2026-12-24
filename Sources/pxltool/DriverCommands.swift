@@ -52,6 +52,12 @@ extension PxlTool {
         }
         let skipBlank = options?.skipBlankPages ?? false
         let job = try readInput(arguments[1])
+        if job.isEmpty {
+            // Of no language, so none of the readers below would take it.
+            guard skipBlank else { throw ToolError.message("the job is empty") }
+            try compareEmpty(rasterPath: arguments[0])
+            return
+        }
         if BrotherMonoReader.recognizes(job) {
             try compareMono(rasterPath: arguments[0], job: job, skipBlank: skipBlank)
             return
@@ -133,6 +139,34 @@ extension PxlTool {
         guard index == pages.count else {
             throw ToolError.message("job has \(pages.count) pages, raster has \(index)")
         }
+    }
+
+    /// Nothing is sent when every page was blank and skipped: that has to be true of the raster.
+    private static func compareEmpty(rasterPath: String) throws {
+        let descriptor = open(rasterPath, O_RDONLY)
+        guard descriptor >= 0, let raster = cupsRasterOpen(descriptor, CUPS_RASTER_READ) else {
+            throw ToolError.message("cannot read raster '\(rasterPath)'")
+        }
+        defer {
+            cupsRasterClose(raster)
+            close(descriptor)
+        }
+        var header = cups_page_header2_t()
+        var pages = 0
+        while cupsRasterReadHeader2(raster, &header) != 0 {
+            pages += 1
+            let geometry = try PageGeometry(header: header)
+            var pixels = [UInt8](repeating: 0, count: Int(header.cupsBytesPerLine) * geometry.height)
+            let read = pixels.withUnsafeMutableBytes { buffer in
+                cupsRasterReadPixels(raster, buffer.baseAddress?.assumingMemoryBound(to: UInt8.self), UInt32(buffer.count))
+            }
+            guard Int(read) == pixels.count else { throw ToolError.message("page \(pages): raster data ended early") }
+            guard pixels.allSatisfy({ $0 == geometry.format.paper }) else {
+                throw ToolError.message("page \(pages) is not blank and the job is empty")
+            }
+        }
+        guard pages > 0 else { throw ToolError.message("raster has no pages") }
+        write("nothing sent: all \(pages) pages are blank", to: FileHandle.standardOutput)
     }
 
     /// XL2HB carries dots, not the raster's pixels, so the raster is separated and halftoned again and

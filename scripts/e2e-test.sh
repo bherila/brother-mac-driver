@@ -181,6 +181,42 @@ if ! "$pxltool" check --fail-on policy "$work/badpage.pxl" >/dev/null 2>"$work/b
     failures=$((failures + 1))
 fi
 
+# Every page blank and blank pages skipped: nothing goes to the printer, the filter still succeeds, and
+# comparing an empty job must pass for that raster and for no other.
+echo "== every page skipped"
+while read -r model source; do
+    python3 - "$work/$source.ras" "$work/blank.ras" <<'PY'
+import struct, sys
+raster = open(sys.argv[1], "rb").read(4 + 1796)
+assert raster[:4] == b"3SaR", "expected an uncompressed little-endian CUPS raster"
+header = raster[4:]
+height, = struct.unpack_from("<I", header, 376)  # cupsHeight
+bits, line = struct.unpack_from("<2I", header, 388)  # cupsBitsPerPixel, cupsBytesPerLine
+page = header + (b"\0" if bits == 1 else b"\xff") * (line * height)
+open(sys.argv[2], "wb").write(raster[:4] + page * 2)
+PY
+    status=0
+    PPD="$work/ppd/Brother-$model.ppd" "$filter" 1 e2e blank 1 "BRSkipBlank=ON" "$work/blank.ras" \
+        >"$work/blank.pxl" 2>"$work/blank.filter.log" || status=$?
+    if ((status != 0)) || [[ -s "$work/blank.pxl" ]]; then
+        echo "FAIL: $model: two skipped pages gave exit status $status and $(wc -c <"$work/blank.pxl") bytes" >&2
+        failures=$((failures + 1))
+    fi
+    if ! "$pxltool" compare "$work/blank.ras" "$work/blank.pxl" --options "BRSkipBlank=ON"; then
+        echo "FAIL: $model: compare refused a job whose pages were all skipped" >&2
+        failures=$((failures + 1))
+    fi
+    if "$pxltool" compare "$work/blank.ras" "$work/blank.pxl" >/dev/null 2>&1 ||
+        "$pxltool" compare "$work/$source.ras" "$work/blank.pxl" --options "BRSkipBlank=ON" >/dev/null 2>&1; then
+        echo "FAIL: $model: compare accepted an empty job that should have had pages" >&2
+        failures=$((failures + 1))
+    fi
+done <<'EOF'
+MFC-9330CDW colour
+HL-3140CW-series xl2hb-fine
+HL-2140-series mono
+EOF
+
 # stdout that is non-blocking with a slow reader (not what CUPS normally gives a filter, but
 # nothing forbids it): the job must arrive intact, and the filter must wait for room rather than
 # spin, so its CPU time stays a small part of the elapsed time.

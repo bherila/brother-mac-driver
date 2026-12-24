@@ -443,6 +443,25 @@ import Testing
         }
     }
 
+    /// A session at 300 units to the inch has the same dots at twice the size.
+    @Test func everyFixedValueIsHeldToWhatBrotherSends() throws {
+        let cases: [(attribute: PCLXLAttribute, old: [UInt8], new: [UInt8])] = [
+            (.measure, [0xC0, 0], [0xC0, 1]),
+            (.unitsPerMeasure, [0xD1, 0x58, 2, 0x58, 2], [0xD1, 0x2C, 1, 0x2C, 1]),
+            (.sourceType, [0xC0, 0], [0xC0, 1]),
+            (.dataOrg, [0xC0, 1], [0xC0, 0]),
+            (.orientation, [0xC0, 0], [0xC0, 1]),
+            (.colorMapping, [0xC0, 0], [0xC0, 1]),
+            (.pageCopies, [0xC1, 0, 0], [0xC1, 2, 0]),
+        ]
+        for (attribute, old, new) in cases {
+            let tail: [UInt8] = [0xF8, attribute.rawValue]
+            let found = try findings { try replace(old + tail, new + tail, in: &$0) }
+            #expect(found.map(\.rule) == ["constant"], "\(attribute): \(found)")
+            #expect(!found.hasErrors && found.hasPolicyViolations)
+        }
+    }
+
     @Test func aGrayscaleJobMustNotCarryColour() throws {
         let found = try findings { try replace(Array("RENDERMODE=COLOR".utf8), Array("RENDERMODE=GRAYSCALE".utf8), in: &$0) }
         #expect(Set(found.map(\.rule)) == ["gray-plane", "image-comment"])

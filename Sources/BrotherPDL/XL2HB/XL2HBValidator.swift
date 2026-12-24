@@ -41,6 +41,17 @@ public enum XL2HBValidator {
         .readImage: [.startLine: .uint16, .blockHeight: .uint16, .compressMode: .ubyte, .commentData: .uint16],
         .endImage: [:], .endPage: [.pageCopies: .uint16], .closeDataSource: [:], .endSession: [:],
     ]
+
+    /// Values that were the same in every job Brother's filter made. The session's units are what makes the
+    /// image 600 pixels to the inch: with others it would be another size, elsewhere on the sheet, and
+    /// still the same dots, so comparing pixels does not notice.
+    static let constants: [PCLXLOperator: [PCLXLAttribute: PCLXLValue]] = [
+        .beginSession: [.measure: .integer(0), .unitsPerMeasure: .integers([600, 600])],
+        .openDataSource: [.sourceType: .integer(0), .dataOrg: .integer(1)],
+        .beginPage: [.orientation: .integer(0)],
+        .beginImage: [.colorMapping: .integer(0), .pageCopies: .integer(0)],
+        .endPage: [.pageCopies: .integer(0)],
+    ]
 }
 
 private struct Scan {
@@ -109,6 +120,16 @@ private struct Scan {
             findings.append(.error("nesting", "\(op) where \(names(expected)) should be", at: record.offset))
         }
         if let allowed = XL2HBValidator.attributes[op] { attributes(of: record, op, allowed) }
+        for (attribute, value) in XL2HBValidator.constants[op] ?? [:] {
+            guard let found = record[attribute] else {
+                // Missing is already reported for the operators in `attributes`.
+                if op == .beginPage { findings.append(.error("attribute", "\(op) has no \(attribute)", at: record.offset)) }
+                continue
+            }
+            if found != value {
+                findings.append(.warning("constant", "\(op) sends \(attribute) as \(found), not \(value)", at: record.offset))
+            }
+        }
 
         switch op {
         case .beginSession: expected = [.openDataSource]
