@@ -381,15 +381,14 @@ import Testing
 
 @Suite struct XL2HBValidatorTests {
     /// A small two-sided job with ink on every plane, altered before it is checked.
-    private func findings(_ colorMode: JobOptions.ColorMode = .auto, altering change: (inout [UInt8]) throws -> Void) throws -> [PDLFinding] {
+    private func findings(sheet: PageGeometry.Size = .init(width: 612, height: 792), altering change: (inout [UInt8]) throws -> Void) throws -> [PDLFinding] {
         var options = JobOptions()
-        options.colorMode = colorMode
         options.duplex = .longEdge
         var backend = XL2HBBackend(options: options)
         var sink = ByteBuffer()
         try backend.beginJob(to: &sink)
         let geometry = PageGeometry(
-            width: 400, height: 4, dpi: 600, format: .rgb8, mediaPoints: .init(width: 612, height: 792),
+            width: 400, height: 4, dpi: 600, format: .rgb8, mediaPoints: sheet,
             origin: .init(x: 100, y: 100))
         for _ in 0..<2 {
             try backend.beginPage(geometry, to: &sink)
@@ -440,6 +439,29 @@ import Testing
             let found = try findings(altering: change)
             #expect(Set(found.map(\.rule)) == [rule], "\(rule): \(found)")
             #expect(!found.hasErrors && found.hasPolicyViolations)
+        }
+    }
+
+    /// The page's dots are the same whatever its size is counted in, so nothing else would notice.
+    @Test func whatAPageSaysOfItselfIsCheckedToTheUnits() throws {
+        let b6 = try #require(MediaSize.all.first { $0.ppdName == "B6" })
+        let sheet = PageGeometry.Size(width: b6.widthPoints, height: b6.heightPoints)
+        #expect(try findings(sheet: sheet) { _ in } == [])
+        let units: [UInt8] = [0xC0, 2, 0xF8, PCLXLAttribute.customMediaSizeUnits.rawValue]
+        for new in [[0xC0, 0] + units[2...], []] {
+            let found = try findings(sheet: sheet) { try replace(units, new, in: &$0) }
+            #expect(found.map(\.rule) == ["media-units"] && found.hasPolicyViolations, "\(found)")
+        }
+        // Units on a paper that has a code, an attribute that does not belong, and a wrong type.
+        let orientation: [UInt8] = [0xC0, 0, 0xF8, PCLXLAttribute.orientation.rawValue]
+        let cases: [(rule: String, new: [UInt8])] = [
+            ("media-units", orientation + units),
+            ("attribute", orientation + [0xC0, 0, 0xF8, PCLXLAttribute.colorDepth.rawValue]),
+            ("attribute", [0xC1, 0, 0] + orientation[2...]),
+        ]
+        for (rule, new) in cases {
+            let found = try findings { try replace(orientation, new, in: &$0) }
+            #expect(found.map(\.rule) == [rule] && found.hasPolicyViolations, "\(found)")
         }
     }
 

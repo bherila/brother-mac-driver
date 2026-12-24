@@ -28,8 +28,8 @@ public enum XL2HBValidator {
         "IMPROVEGRAY": ["ON", "OFF"], "UCRGCRFORIMAGE": ["ON", "OFF"], "RESOLUTION": ["600"],
     ]
 
-    /// What each operator carries, and as which data type. `BeginPage` has alternatives and is
-    /// checked by reading it.
+    /// What each operator carries, and as which data type. `BeginPage` has alternatives, which are in
+    /// `pageAttributes`; whether it has the ones it needs is checked by reading it.
     static let attributes: [PCLXLOperator: [PCLXLAttribute: PCLXLDataTag]] = [
         .beginSession: [.measure: .ubyte, .unitsPerMeasure: .uint16XY],
         .openDataSource: [.sourceType: .ubyte, .dataOrg: .ubyte],
@@ -40,6 +40,12 @@ public enum XL2HBValidator {
         ],
         .readImage: [.startLine: .uint16, .blockHeight: .uint16, .compressMode: .ubyte, .commentData: .uint16],
         .endImage: [:], .endPage: [.pageCopies: .uint16], .closeDataSource: [:], .endSession: [:],
+    ]
+
+    static let pageAttributes: [PCLXLAttribute: Set<PCLXLDataTag>] = [
+        .commentData: [.ubyte], .orientation: [.ubyte], .mediaSource: [.ubyte, .uint16],
+        .mediaSize: [.ubyte, .ubyteArray], .customMediaSize: [.uint16XY], .customMediaSizeUnits: [.ubyte],
+        .mediaType: [.ubyteArray], .simplexPageMode: [.ubyte], .duplexPageMode: [.ubyte],
     ]
 
     /// Values that were the same in every job Brother's filter made. The session's units are what makes the
@@ -184,7 +190,28 @@ private struct Scan {
         }
     }
 
+    private mutating func pageAttributes(of record: PCLXLOperatorRecord) {
+        for found in record.attributes {
+            let tags = PCLXLAttribute(rawValue: found.id).flatMap { XL2HBValidator.pageAttributes[$0] }
+            if tags?.contains(found.tag) != true {
+                findings.append(
+                    .warning("attribute", "beginPage carries attribute \(found.id) as \(found.tag)", at: found.offset))
+            }
+        }
+        // Reading the page takes a custom size as tenths of a millimetre, which only this says it is.
+        let units = record[.customMediaSizeUnits]
+        let expected: PCLXLValue? = record[.customMediaSize] == nil
+            ? nil : .integer(Int(PCLXLMeasure.tenthsOfAMillimeter.rawValue))
+        if units != expected {
+            findings.append(
+                .warning(
+                    "media-units", "CustomMediaSizeUnits is \(units.map { "\($0)" } ?? "missing"), not "
+                        + "\(expected.map { "\($0)" } ?? "left out")", at: record.offset))
+        }
+    }
+
     private mutating func beginPage(_ record: PCLXLOperatorRecord) {
+        pageAttributes(of: record)
         pages += 1
         nextLine = [0, 0, 0, 0]
         reported = []
