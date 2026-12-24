@@ -89,7 +89,7 @@ for entry in "${cases[@]}"; do
 
     "$pxltool" compare "$work/$name.ras" "$work/$name.pxl" | tee "$work/$name.compare"
     # A blank page (the rasteriser pads duplex jobs to an even page count) carries no images.
-    if grep -v -e ", $expect_format)" -e " $expect_format identical" -e "(0 images)" "$work/$name.compare" | grep -q .; then
+    if grep -q . < <(grep -v -e ", $expect_format)" -e " $expect_format identical" -e "(0 images)" "$work/$name.compare"); then
         echo "FAIL: expected every page to be sent as $expect_format" >&2
         failures=$((failures + 1))
     fi
@@ -203,6 +203,13 @@ for problem in problems:
 sys.exit(1 if problems else 0)
 PY
 then
+    failures=$((failures + 1))
+fi
+
+# Cancelled jobs, a rasteriser that dies between pages, a backend or a log that closes: what the
+# filter reports, and that the job it leaves behind is closed.
+echo "== filter failure paths"
+if ! "$repo_root/scripts/filter-failure-test.py" "$filter"; then
     failures=$((failures + 1))
 fi
 

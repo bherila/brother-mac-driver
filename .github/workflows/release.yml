@@ -22,7 +22,7 @@ jobs:
       run:
         shell: bash -eo pipefail {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The version lives in one place, the PPD generator; a tag that disagrees with it would
       # produce a release whose package calls itself something else.

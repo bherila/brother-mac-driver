@@ -39,16 +39,16 @@ if nc -z 127.0.0.1 "$port" 2>/dev/null; then
 fi
 
 work="$(mktemp -d)"
-nc_pid=""
+listener_pid=""
 queue_created=0
 
 # Always tears down the test queue and capture listener, even on failure, so a
-# crashed run never leaves a stray CUPS queue or an orphaned nc behind.
+# crashed run never leaves a stray CUPS queue or an orphaned listener behind.
 cleanup() {
     local status=$?
-    if [[ -n "$nc_pid" ]] && kill -0 "$nc_pid" 2>/dev/null; then
-        kill "$nc_pid" 2>/dev/null || true
-        wait "$nc_pid" 2>/dev/null || true
+    if [[ -n "$listener_pid" ]] && kill -0 "$listener_pid" 2>/dev/null; then
+        kill "$listener_pid" 2>/dev/null || true
+        wait "$listener_pid" 2>/dev/null || true
     fi
     if ((queue_created)); then
         cancel -a "$queue" >/dev/null 2>&1 || true
@@ -123,10 +123,18 @@ else
 fi
 
 # The listener goes up before the queue exists, so nothing can be sent to the port before it is
-# ready. nc serves one connection and exits; if that happens before our job is done, something
-# else took the connection and the job would only sit in retry until the timeout.
-nc -l 127.0.0.1 "$port" >"$work/capture.pxl" &
-nc_pid=$!
+# ready. It exits once it has a job, and ignores connections that send nothing: `nc -l` ends
+# with the first connection whatever it was, and a CI run failed with it gone and nothing captured.
+"$repo_root/scripts/capture-listener.py" "$port" "$work/capture.pxl" >"$work/listener.log" &
+listener_pid=$!
+for ((attempt = 0; attempt < 100; attempt++)); do
+    if [[ -s "$work/listener.log" ]] || ! kill -0 "$listener_pid" 2>/dev/null; then break; fi
+    sleep 0.1
+done
+if [[ ! -s "$work/listener.log" ]]; then
+    echo "the listener did not start on port $port" >&2
+    exit 1
+fi
 
 lpadmin -p "$queue" -E -v "socket://127.0.0.1:$port" "${ppd_option[@]}" -o printer-is-shared=false
 queue_created=1
@@ -149,25 +157,24 @@ while [[ -n "$(lpstat -W not-completed -o "$queue" 2>/dev/null)" ]]; do
         echo "job on $queue did not finish within ${timeout_seconds}s" >&2
         exit 1
     fi
-    if ! kill -0 "$nc_pid" 2>/dev/null && [[ ! -s "$work/capture.pxl" ]]; then
-        echo "the listener on port $port closed before receiving the job (did something else connect to it?)" >&2
+    if ! kill -0 "$listener_pid" 2>/dev/null && [[ ! -s "$work/capture.pxl" ]]; then
+        echo "the listener on port $port died before receiving the job" >&2
         exit 1
     fi
     sleep 1
     elapsed=$((elapsed + 1))
 done
 
-kill "$nc_pid" 2>/dev/null || true
-wait "$nc_pid" 2>/dev/null || true
-nc_pid=""
+kill "$listener_pid" 2>/dev/null || true
+wait "$listener_pid" 2>/dev/null || true
+listener_pid=""
 
-captured_bytes="$(wc -c <"$work/capture.pxl" | tr -d ' ')"
-echo
-echo "capture: $captured_bytes bytes"
-if ((captured_bytes == 0)); then
+if [[ ! -s "$work/capture.pxl" ]]; then
     echo "the print system sent nothing to the listener" >&2
     exit 1
 fi
+echo
+echo "capture: $(wc -c <"$work/capture.pxl" | tr -d ' ') bytes"
 
 # The job came out of the real print system, so this is the closest thing to a printer's verdict
 # that can be had without one: everything a printer would reject, checked on the captured bytes.

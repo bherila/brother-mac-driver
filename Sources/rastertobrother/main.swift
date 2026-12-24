@@ -22,10 +22,9 @@ func run() throws -> Int32 {
             throw FilterError("Unable to open raster file \(arguments[6]): \(String(cString: strerror(errno)))")
         }
     }
-    guard let raster = cupsRasterOpen(inputFD, CUPS_RASTER_READ) else {
+    guard let raster = RasterInput(fd: inputFD) else {
         throw FilterError("Unable to read raster stream")
     }
-    defer { cupsRasterClose(raster) }
 
     let ppd = MarkedPPD(path: ProcessInfo.processInfo.environment["PPD"], jobOptions: arguments[5])
     if ppd == nil {
@@ -35,7 +34,7 @@ func run() throws -> Int32 {
 
     // Job-level settings have to be known before the first byte goes out, so read ahead one header.
     var header = cups_page_header2_t()
-    guard cupsRasterReadHeader2(raster, &header) != 0 else {
+    guard try raster.nextPage(&header) else {
         throw FilterError("No pages found")
     }
     if header.Duplex != CUPS_FALSE {
@@ -58,7 +57,7 @@ func run() throws -> Int32 {
 }
 
 /// Streams every page of the raster through `backend` to stdout. `firstHeader` has already been read.
-func printJob(_ raster: OpaquePointer, firstHeader: cups_page_header2_t, with backend: inout some PDLBackend) throws {
+func printJob(_ raster: RasterInput, firstHeader: cups_page_header2_t, with backend: inout some PDLBackend) throws {
     var sink = Stdout.sink()
     try backend.beginJob(to: &sink)
 
@@ -85,7 +84,7 @@ func printJob(_ raster: OpaquePointer, firstHeader: cups_page_header2_t, with ba
 
 /// Returns true if the raster stopped part-way through a page.
 func sendPages(
-    _ raster: OpaquePointer, firstHeader: cups_page_header2_t, with backend: inout some PDLBackend, to sink: inout BufferedSink
+    _ raster: RasterInput, firstHeader: cups_page_header2_t, with backend: inout some PDLBackend, to sink: inout BufferedSink
 ) throws -> Bool {
     var header = firstHeader
     var page = 0
@@ -104,7 +103,7 @@ func sendPages(
         }
         for _ in 0..<geometry.height {
             if Cancellation.isCancelled { return false }
-            guard cupsRasterReadPixels(raster, &row, header.cupsBytesPerLine) == header.cupsBytesPerLine else {
+            guard raster.readRow(&row) else {
                 Log.debug("raster data ended early on page \(page)")
                 return true
             }
@@ -113,12 +112,19 @@ func sendPages(
         try backend.endPage(to: &sink)
         try sink.flush()
         Log.page(page)
-    } while !Cancellation.isCancelled && cupsRasterReadHeader2(raster, &header) != 0
+    } while try !Cancellation.isCancelled && raster.nextPage(&header)
     return false
 }
 
 do {
     exit(try run())
+} catch where Cancellation.isCancelled {
+    // CUPS signals the whole chain at once, so the rasteriser or the backend is often gone before
+    // this filter looks at its flag, and the pipe to it fails first. That is what cancelling looks
+    // like, not a fault: an ERROR line here would be left on the queue as the printer's status.
+    Log.debug("while cancelling: \(error)")
+    Log.info("Job cancelled.")
+    exit(0)
 } catch {
     Log.error("\(error)")
     exit(1)
