@@ -153,26 +153,8 @@ final class MarkedPPD {
 }
 
 extension JobOptions {
-    /// Options that come from the PPD's marked choices. Page-level facts (size, duplex) come from the raster header.
+    /// Options that come from the PPD's marked choices, or the defaults when there is no PPD.
     init(ppd: MarkedPPD?, jobTitle: String) {
-        self.init()
-        jobName = jobTitle
-        guard let ppd else { return }
-
-        switch ppd.choice("ColorModel") {
-        case "RGB": colorMode = .color
-        case "Gray": colorMode = .mono
-        default: colorMode = .auto
-        }
-        switch ppd.choice("InputSlot") {
-        case "Tray1": inputSlot = .tray1
-        case "Tray2": inputSlot = .tray2
-        case "Manual": inputSlot = .manual
-        default: inputSlot = .auto
-        }
-        tonerSave = ppd.choice("BRTonerSaveMode") == "ON"
-        compression = ppd.choice("BRCompression") == "DeltaRow" ? .deltaRow : .rle
-        brotherPJL = ppd.choice("BRPJL") != "OFF"
-        errorPage = ppd.choice("BRErrorPage") == "ON"
+        self.init(jobTitle: jobTitle) { ppd?.choice($0) }
     }
 }

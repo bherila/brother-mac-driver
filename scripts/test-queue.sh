@@ -181,7 +181,8 @@ echo "capture: $(wc -c <"$work/capture.pxl" | tr -d ' ') bytes"
 echo "== preflight =="
 "$pxltool" check --fail-on policy "$work/capture.pxl"
 
-if grep -q '^\*BRBackend: "pclxl"' "$ppd"; then
+# XL2HB has PCL XL's operators around its own image data, so the same tools read both.
+if grep -qE '^\*BRBackend: "(pclxl|xl2hb)"' "$ppd"; then
     # Dump to a file first: cutting the pipe short with head would fail the pipeline under pipefail.
     "$pxltool" dump "$work/capture.pxl" >"$work/capture.dump"
     pages="$(grep -c '^page ' "$work/capture.dump" || true)"

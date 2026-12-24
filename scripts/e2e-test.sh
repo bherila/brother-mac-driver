@@ -41,8 +41,18 @@ cases=(
     "MFC-9330CDW|tumble|--pages 2|Duplex=DuplexTumble|DuplexPageMode=horizontalBinding(0)|rgb8"
     "MFC-9330CDW|deltarow|--pages 1|BRCompression=DeltaRow|CompressMode=deltaRow(3)|rgb8"
     "MFC-9330CDW|tray-tonersave|--gray yes|InputSlot=Tray1 BRTonerSaveMode=ON|ECONOMODE=ON|gray8"
+    "MFC-9330CDW|media-type|--gray yes|MediaType=Thick|MediaType=\"dThick\"|gray8"
+    "MFC-9330CDW|skip-blank|--pages 3 --gray yes|Duplex=DuplexNoTumble BRSkipBlank=ON|DuplexPageSide=back(1)|gray8"
     "MFC-9330CDW|envelope|--size EnvDL --gray yes|PageSize=EnvDL InputSlot=Manual|MediaSource=manualFeed(2)|gray8"
     "MFC-9330CDW|custom-size|--size 3x5 --gray yes|PageSize=3x5|CustomMediaSize=[762, 1270]|gray8"
+    "HL-3140CW-series|xl2hb|--pages 1||MediaSize=letter(0)|xl2hb"
+    "HL-3150CDW-series|xl2hb-duplex|--size A4 --pages 3|PageSize=A4 Duplex=DuplexNoTumble|BeginPage CommentData=16|xl2hb"
+    "HL-3150CDW-series|xl2hb-media|--size EnvYou4 --gray yes|PageSize=EnvYou4 MediaType=EnvThick InputSlot=Manual|MediaType=\"dEnvthick\"|xl2hb"
+    "MFC-9130CW|xl2hb-gray|--gray yes|ColorModel=Gray BRTonerSaveMode=ON|RENDERMODE=GRAYSCALE|xl2hb"
+    "HL-3140CW-series|xl2hb-output|--gray yes|BRImproveOutput=BRFixIntensity BRSkipBlank=ON|FIXINTENSITYUP=ON|xl2hb"
+    "HL-3140CW-series|xl2hb-adjusted|--pages 1|BRColorMatching=Vivid BRBrightness=-10 BRContrast=15 BRSaturation=5 BREnhanceBlack=ON|UCRGCRFORIMAGE=ON|xl2hb"
+    "HL-3140CW-series|xl2hb-fine|--pages 2 --gray yes|BRResolution=Fine Duplex=DuplexNoTumble|APTMODE=ON4|xl2hb"
+    "HL-2140-series|mono-media|--gray yes|MediaType=EnvThick BRSkipBlank=ON|@PJL SET MEDIATYPE = ENV-THICK|black1"
     "HL-2140-series|mono|--pages 2 --gray yes||@PJL SET PAPER = LETTER|black1"
     "HL-2140-series|mono-a4-tray|--size A4 --gray yes|PageSize=A4 InputSlot=Tray1 BRTonerSaveMode=ON|@PJL SET SOURCETRAY = T1|black1"
     "HL-2140-series|mono-colour-input|--pages 1|PageSize=Legal|@PJL SET PAPER = LEGAL|black1"
@@ -64,7 +74,7 @@ for entry in "${cases[@]}"; do
 
     PPD="$ppd" "$filter" 1 e2e "$name" 1 "$job_options" "$work/$name.ras" >"$work/$name.pxl" 2>"$work/$name.filter.log"
 
-    # PCL XL jobs are checked through their disassembly; the mono format is mostly text up front.
+    # PCL XL and XL2HB jobs are checked through their disassembly; the mono format is mostly text up front.
     if [[ "$expect_format" == black1 ]]; then
         # head first: cutting a pipe short would fail the pipeline under pipefail.
         head -c 2000 "$work/$name.pxl" | LC_ALL=C tr -d '\000' >"$work/$name.dump"
@@ -87,7 +97,10 @@ for entry in "${cases[@]}"; do
         sed 's/^/   /' "$work/$name.check"
     fi
 
-    "$pxltool" compare "$work/$name.ras" "$work/$name.pxl" | tee "$work/$name.compare"
+    # The options are needed too: a job does not say which pages were left out, nor how its colours
+    # were adjusted before they became dots.
+    "$pxltool" compare "$work/$name.ras" "$work/$name.pxl" ${job_options:+--options "$job_options"} |
+        tee "$work/$name.compare"
     # A blank page (the rasteriser pads duplex jobs to an even page count) carries no images.
     if grep -q . < <(grep -v -e ", $expect_format)" -e " $expect_format identical" -e "(0 images)" "$work/$name.compare"); then
         echo "FAIL: expected every page to be sent as $expect_format" >&2
@@ -167,6 +180,42 @@ if ! "$pxltool" check --fail-on policy "$work/badpage.pxl" >/dev/null 2>"$work/b
     cat "$work/badpage.check" >&2
     failures=$((failures + 1))
 fi
+
+# Every page blank and blank pages skipped: nothing goes to the printer, the filter still succeeds, and
+# comparing an empty job must pass for that raster and for no other.
+echo "== every page skipped"
+while read -r model source; do
+    python3 - "$work/$source.ras" "$work/blank.ras" <<'PY'
+import struct, sys
+raster = open(sys.argv[1], "rb").read(4 + 1796)
+assert raster[:4] == b"3SaR", "expected an uncompressed little-endian CUPS raster"
+header = raster[4:]
+height, = struct.unpack_from("<I", header, 376)  # cupsHeight
+bits, line = struct.unpack_from("<2I", header, 388)  # cupsBitsPerPixel, cupsBytesPerLine
+page = header + (b"\0" if bits == 1 else b"\xff") * (line * height)
+open(sys.argv[2], "wb").write(raster[:4] + page * 2)
+PY
+    status=0
+    PPD="$work/ppd/Brother-$model.ppd" "$filter" 1 e2e blank 1 "BRSkipBlank=ON" "$work/blank.ras" \
+        >"$work/blank.pxl" 2>"$work/blank.filter.log" || status=$?
+    if ((status != 0)) || [[ -s "$work/blank.pxl" ]]; then
+        echo "FAIL: $model: two skipped pages gave exit status $status and $(wc -c <"$work/blank.pxl") bytes" >&2
+        failures=$((failures + 1))
+    fi
+    if ! "$pxltool" compare "$work/blank.ras" "$work/blank.pxl" --options "BRSkipBlank=ON"; then
+        echo "FAIL: $model: compare refused a job whose pages were all skipped" >&2
+        failures=$((failures + 1))
+    fi
+    if "$pxltool" compare "$work/blank.ras" "$work/blank.pxl" >/dev/null 2>&1 ||
+        "$pxltool" compare "$work/$source.ras" "$work/blank.pxl" --options "BRSkipBlank=ON" >/dev/null 2>&1; then
+        echo "FAIL: $model: compare accepted an empty job that should have had pages" >&2
+        failures=$((failures + 1))
+    fi
+done <<'EOF'
+MFC-9330CDW colour
+HL-3140CW-series xl2hb-fine
+HL-2140-series mono
+EOF
 
 # stdout that is non-blocking with a slow reader (not what CUPS normally gives a filter, but
 # nothing forbids it): the job must arrive intact, and the filter must wait for room rather than

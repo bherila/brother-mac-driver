@@ -24,8 +24,15 @@ import Testing
 
     @Test func hostBasedOnlyModel() {
         let id = DeviceID("MFG:Brother;CMD:PJL,XL2HB;MDL:HL-3140CW series;CLS:PRINTER;")
-        #expect(id.support == .unsupported)
-        #expect(id.summary == "HL-3140CW series reports languages: PJL, XL2HB - not supported by this driver")
+        #expect(id.support == .supported(PrinterModel.named("HL-3140CW")!))
+        #expect(id.summary == "HL-3140CW series reports languages: PJL, XL2HB - supported by this driver (xl2hb backend)")
+    }
+
+    /// Mono models report XL2HB as well, so the language alone never counts as support.
+    @Test func hostBasedModelNotInTheListIsNotCalledSupported() {
+        let id = DeviceID("MFG:Brother;CMD:PJL,XL2HB;MDL:DCP-1510 series;CLS:PRINTER;")
+        #expect(id.support == .speaksXL2HB)
+        #expect(id.summary.contains("not in this driver's model list yet"))
     }
 
     @Test func longFieldNamesAndSpaces() {

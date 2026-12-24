@@ -112,7 +112,44 @@ import Testing
         #expect(options("HL-3170CDW") == options("MFC-9330CDW"))
     }
 
+    // MARK: Host-based colour models
+
+    @Test func hostBasedModelsOfferMediaTypesAndNoPCLXLOptions() {
+        for name in ["HL-3140CW", "HL-3150CDW", "MFC-9130CW"] {
+            let model = PrinterModel.named(name)!
+            let lines = PPDGenerator.ppd(for: model).split(separator: "\n").map(String.init)
+            #expect(model.backend == .xl2hb && model.color)
+            #expect(lines.contains("*BRBackend: \"xl2hb\"") && lines.contains("*ColorDevice: True"))
+            let types = lines.filter { $0.hasPrefix("*MediaType ") }.map { String($0.dropFirst(11).prefix { $0 != "/" }) }
+            #expect(types == JobOptions.MediaType.allCases.map(\.rawValue).filter { $0 != "Transparency" })
+            #expect(lines.contains("*UIConstraints: *MediaType Label *InputSlot Tray1"))
+            #expect(lines.filter { $0.hasPrefix("*OpenGroup") } == ["*OpenGroup: Color/Color Settings"])
+            #expect(lines.contains("*BRBrightness -20/-20: \"\"") && lines.contains("*BRBrightness 5/+5: \"\""))
+            #expect(lines.contains("*DefaultMediaType: Plain"))
+            for keyword in ["BRCompression", "BRPJL", "BRErrorPage"] {
+                let offered = lines.contains { $0.hasPrefix("*OpenUI *\(keyword)/") }
+                #expect(!offered, "\(keyword)")
+            }
+            #expect(lines.contains { $0.hasPrefix("*OpenUI *Duplex/") } == (name == "HL-3150CDW"))
+        }
+    }
+
+    /// What a PCL XL printer makes of a media type is unknown, so it is not among the everyday options.
+    @Test func mediaTypeIsAnAdvancedOptionOnPCLXLModels() throws {
+        let ppd = PPDGenerator.ppd(for: PrinterModel.named("MFC-9330CDW")!)
+        let group = try #require(ppd.components(separatedBy: "*OpenGroup: Advanced/Advanced").last)
+        #expect(ppd.components(separatedBy: "*OpenUI *MediaType/").count == 2 && group.contains("*OpenUI *MediaType/"))
+        for keyword in ["BRResolution", "BRImproveOutput", "BRColorMatching", "BRBrightness", "BREnhanceBlack"] {
+            #expect(!ppd.contains("*OpenUI *\(keyword)/"), "\(keyword)")
+        }
+    }
+
     // MARK: Mono models
+
+    @Test func monoMediaTypesAreTheOnesBrlaserNames() {
+        let types = monoLines.filter { $0.hasPrefix("*MediaType ") }.map { String($0.dropFirst(11).prefix { $0 != "/" }) }
+        #expect(types == ["Plain", "Thin", "Thick", "Thicker", "BOND", "Env", "EnvThin", "EnvThick", "Transparency"])
+    }
 
     var monoLines: [Substring] {
         PPDGenerator.ppd(for: PrinterModel.named("HL-2140")!).split(separator: "\n", omittingEmptySubsequences: false)

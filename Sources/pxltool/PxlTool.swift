@@ -22,7 +22,9 @@ enum PxlTool {
           dump [file]                       list the PJL wrapper, stream header and operators
           render [file] --out <dir>         write page-001.png … for every page
                        [--width W --height H]
-          compare <raster> <job>            check a job pixel for pixel against its CUPS raster
+          compare <raster> <job> [--options "Keyword=Choice ..."]
+                                            check a job pixel for pixel against its CUPS raster,
+                                            given the options it was printed with
           check [file] [--fail-on errors|policy|all]
                                             preflight a job: protocol errors, and with
                                             --fail-on policy, legal output this driver should
@@ -212,10 +214,26 @@ enum PxlTool {
         let width = try options.integer("--width")
         let height = try options.integer("--height")
 
-        let stream = try PCLXLReader.parse(try readInput(options.path))
-        let pages = try PCLXLRenderer.pages(of: stream)
+        let job = try readInput(options.path)
         let url = URL(fileURLWithPath: directory, isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+
+        if XL2HBJob.recognizes(job) {
+            // Its dots are already final, so the picture is the size of the image and nothing else.
+            guard width == nil, height == nil else {
+                throw ToolError.message("--width and --height do not apply to an XL2HB job")
+            }
+            for (index, page) in try XL2HBJob.decode(job).pages.enumerated() {
+                let name = "page-" + String(format: "%03d", index + 1) + ".png"
+                let pageWidth = page.page.pixelsPerRow, pageHeight = page.page.height
+                try writePNG(
+                    page.preview(), width: pageWidth, height: pageHeight, format: .rgb8, to: url.appendingPathComponent(name))
+                write("\(name): \(pageWidth)×\(pageHeight) dots in four toners", to: FileHandle.standardOutput)
+            }
+            return
+        }
+
+        let pages = try PCLXLRenderer.pages(of: try PCLXLReader.parse(job))
 
         for (index, page) in pages.enumerated() {
             let format: PixelFormat = page.images.contains { $0.format == .rgb8 } ? .rgb8 : .gray8

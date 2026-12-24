@@ -106,6 +106,18 @@ import Testing
         #expect(text.hasSuffix("1030M\u{0C}\u{1B}%-12345X@PJL\n@PJL EOJ NAME=\"Test job\"\n\u{1B}%-12345X\n"))
     }
 
+    @Test func everyOfferedMediaTypeIsSentByItsPJLName() throws {
+        for (type, name) in zip(
+            PrinterModel.Backend.mono.mediaTypes,
+            ["PLAIN", "THIN", "THICK", "THICKER", "BOND", "ENV", "ENV-THIN", "ENV-THICK", "TRANS"]) {
+            var options = JobOptions()
+            options.mediaType = type
+            let job = try encode(pages: [page(width: 40, height: 3, seed: 1)], width: 40, options: options)
+            #expect(String(decoding: job, as: UTF8.self).contains("@PJL SET MEDIATYPE = \(name)\n"))
+            #expect(BrotherMonoValidator.check(job: job).allSatisfy { $0.rule != "pjl" }, "\(name)")
+        }
+    }
+
     @Test(arguments: [8, 40, 4900, 4901])
     func pagesRoundTrip(width: Int) throws {
         let pages = [page(width: width, height: 300, seed: 3), page(width: width, height: 65, seed: 4)]

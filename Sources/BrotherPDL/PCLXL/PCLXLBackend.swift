@@ -78,6 +78,11 @@ public struct PCLXLBackend: PDLBackend {
             writer.enumeration(PCLXLMeasure.tenthsOfAMillimeter, .customMediaSizeUnits)
         }
         writer.enumeration(mediaSource, .mediaSource)
+        // A guess, so plain paper says nothing: these are the names XL2HB uses for the same attribute.
+        // PCL XL leaves them to the maker, and Brother's are not documented.
+        if options.mediaType != .plain {
+            writer.ubyteArray(Array(options.mediaType.xl2hbName.utf8), .mediaType)
+        }
         switch options.duplex {
         case .none:
             writer.enumeration(PCLXLSimplexPageMode.frontSide, .simplexPageMode)

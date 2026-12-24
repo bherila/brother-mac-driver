@@ -25,12 +25,17 @@ public struct DeviceID: Sendable, Equatable {
         case supported(PrinterModel)
         /// Not a model this driver knows, but it accepts PCL XL, which this driver produces.
         case speaksPCLXL
+        /// Nor this one, but it takes XL2HB, which this driver produces for the models it lists.
+        case speaksXL2HB
         case unsupported
     }
 
     public var support: Support {
         if let model, let known = PrinterModel.named(model) { return .supported(known) }
-        return languages.contains { ["PCLXL", "PCL6", "PXL"].contains($0) } ? .speaksPCLXL : .unsupported
+        if languages.contains(where: { ["PCLXL", "PCL6", "PXL"].contains($0) }) { return .speaksPCLXL }
+        // brlaser lists mono models that report XL2HB too (DCP-1510, DCP-1600), and those take a
+        // different format. So this is grounds for a closer look, not for sending a job.
+        return languages.contains("XL2HB") ? .speaksXL2HB : .unsupported
     }
 
     /// One line for a person: the model, what it says it speaks, and what that means here.
@@ -42,6 +47,9 @@ public struct DeviceID: Sendable, Equatable {
             return "\(name) \(spoken) - supported by this driver (\(known.backend.rawValue) backend)"
         case .speaksPCLXL:
             return "\(name) \(spoken) - not in this driver's model list yet, but it accepts PCL XL, which this driver produces"
+        case .speaksXL2HB:
+            return "\(name) \(spoken) - not in this driver's model list yet; it is host-based, and this driver "
+                + "produces XL2HB for some colour models"
         case .unsupported:
             return "\(name) \(spoken) - not supported by this driver"
         }

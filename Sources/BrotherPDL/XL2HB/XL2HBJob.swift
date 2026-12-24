@@ -1,51 +1,115 @@
-/// A one-page XL2HB job around four 1-bit planes, laid out the way Brother's filter lays out its own.
+/// One page of an XL2HB job as `BeginPage` and `BeginImage` describe it.
 ///
-/// PROTOTYPE (bherila/brother-mac-driver#21). The envelope is the one Brother's HL-3140CW filter writes
-/// with its default settings (US Letter, plain paper, colour, 600 dpi), byte for byte; only that
-/// configuration has been compared. Other paper sizes, media types, options and multi-page jobs
-/// have not been looked at, and no printer has been sent one of these jobs. The colour path —
-/// RGB to CMYK and halftoning against Brother's tables — is not here: the caller supplies planes.
-public struct XL2HBPage: Sendable {
-    /// Pixels across and down, as Brother's `paperinfij2` gives them: US Letter is 4900 x 6400.
-    public var width: Int
-    public var height: Int
-    /// PCL XL MediaSize code; 0 is Letter, the only one compared.
-    public var mediaSize: UInt8 = 0
-    public var mediaType = "dRegular"
-
-    public init(width: Int, height: Int) {
-        self.width = width
-        self.height = height
+/// Laid out the way Brother's HL-3140CW Linux filter lays out its own: every setting here is one that
+/// was changed on that filter to see what its output did (`docs/protocol-notes.md`), and
+/// `XL2HBReferenceTests` holds this to its bytes. No printer has been sent one of these jobs.
+public struct XL2HBPage: Sendable, Equatable {
+    public enum Duplex: Sendable, Equatable {
+        case none
+        case longEdge
+        case shortEdge
     }
 
-    public static let letter = XL2HBPage(width: 4900, height: 6400)
+    public enum Source: Int, Sendable {
+        case auto = 1
+        case manual = 2
+        case tray1 = 1001
+    }
 
-    /// Rows are padded to a multiple of 4 bytes; 4900 pixels become 616 bytes and a SourceWidth of 4928.
-    public var bytesPerRow: Int { (width + 31) / 32 * 4 }
+    public var paper: XL2HBPaper
+    public var source = Source.auto
+    public var mediaType = "dRegular"
+    public var duplex = Duplex.none
+    /// The back of a long-edge duplex sheet. Its lines are sent last first, each still left to
+    /// right, and `BeginPage` says so with a `CommentData` of 16. Turning the sheet's image round
+    /// takes a mirror across as well, which the filter does not do: presumably 16 asks for it.
+    public var bottomUp = false
+
+    /// Brother's "Fine": nine amounts of toner to a pixel instead of two, at the same 600 dpi.
+    public var fine = false
+
+    public init(paper: XL2HBPaper) { self.paper = paper }
+
+    public static let letter = XL2HBPage(paper: .letter)
+
+    public var height: Int { paper.height }
+    /// Pixels to a row as sent, which is always 4 bytes' worth: `SourceWidth`.
+    public var pixelsPerRow: Int { Self.pixelsPerRow(paper.width, fine: fine) }
+    public var bytesPerRow: Int { pixelsPerRow / (fine ? 2 : 8) }
+
+    /// 4900 pixels become 4928 at one bit each, and 4904 at four.
+    static func pixelsPerRow(_ width: Int, fine: Bool) -> Int {
+        let unit = fine ? 8 : 32
+        return (width + unit - 1) / unit * unit
+    }
+}
+
+/// What holds for a whole XL2HB job.
+public struct XL2HBSettings: Sendable, Equatable {
+    public var colorMode = JobOptions.ColorMode.auto
+    /// `YYYYMMDDhhmmss`. Brother's filter sends the wall clock; nil leaves the line out.
+    public var jobTime: String?
+    public var improveOutput = JobOptions.ImproveOutput.off
+    /// Sent for a colour job only. The dots change as well: `XL2HBSeparation.richBlack`.
+    public var enhanceBlack = false
+    /// Goes with `XL2HBPage.fine`, on every page.
+    public var fine = false
+
+    public init(colorMode: JobOptions.ColorMode = .auto, jobTime: String? = nil) {
+        self.colorMode = colorMode
+        self.jobTime = jobTime
+    }
+
+    public init(_ options: JobOptions) {
+        self.init(colorMode: options.colorMode, jobTime: options.jobTime)
+        improveOutput = options.improveOutput
+        enhanceBlack = options.enhanceBlack && options.colorMode != .mono
+        fine = options.fine
+    }
 }
 
 public enum XL2HBJob {
-    /// The PJL Brother's filter sends with its default settings. `JOBTIME` is the wall clock there;
-    /// it is a parameter here so that a job can be compared with one of Brother's.
-    public static func pjlHeader(jobTime: String) -> [UInt8] {
-        let lines = [
-            "@PJL ", "@PJL SET JOBTIME = \"\(jobTime)\"", "@PJL SET ECONOMODE=OFF", "@PJL SET RENDERMODE=COLOR",
-            "@PJL SET COLORADAPT=ON", "@PJL SET LESSPAPERCURL=OFF", "@PJL SET FIXINTENSITYUP=OFF",
-            "@PJL SET APTMODE=OFF", "@PJL SET IMPROVEGRAY=OFF", "@PJL SET UCRGCRFORIMAGE=OFF",
-            "@PJL SET RESOLUTION=600", "@PJL ENTER LANGUAGE=XL2HB",
+    static let streamHeader = ") BROTHER XL2HB;1;0"
+    /// `CommentData` on the `BeginPage` of a bottom-up page.
+    static let bottomUpComment: UInt8 = 16
+    /// `DuplexPageMode` as Brother's filter sends it: 0 for long edge, 129 for short edge. In
+    /// PCL XL 0 is short-edge binding and 129 does not exist, so this is Brother's own reading.
+    static let longEdgeMode: UInt8 = 0
+    static let shortEdgeMode: UInt8 = 129
+
+    /// The PJL Brother's filter sends. The settings this driver does not offer keep its defaults;
+    /// toner saving is among the constants because the filter does it by printing lighter and
+    /// leaves ECONOMODE off.
+    public static func pjlHeader(_ settings: XL2HBSettings) -> [UInt8] {
+        let mono = settings.colorMode == .mono
+        var lines = ["@PJL "]
+        if let time = settings.jobTime { lines.append("@PJL SET JOBTIME = \"\(time)\"") }
+        lines += [
+            "@PJL SET ECONOMODE=OFF", "@PJL SET RENDERMODE=\(mono ? "GRAYSCALE" : "COLOR")",
+            "@PJL SET COLORADAPT=\(settings.colorMode == .auto ? "ON" : "OFF")",
+            "@PJL SET LESSPAPERCURL=\(settings.improveOutput == .lessPaperCurl ? "ON" : "OFF")",
+            "@PJL SET FIXINTENSITYUP=\(settings.improveOutput == .fixIntensity ? "ON" : "OFF")",
+            "@PJL SET APTMODE=\(settings.fine ? "ON4" : "OFF")",
         ]
-        return PJL.uel + Array((lines.joined(separator: "\n") + "\n) BROTHER XL2HB;1;0\n").utf8)
+        if !mono {
+            lines += ["@PJL SET IMPROVEGRAY=OFF", "@PJL SET UCRGCRFORIMAGE=\(settings.enhanceBlack ? "ON" : "OFF")"]
+        }
+        lines += ["@PJL SET RESOLUTION=600", "@PJL ENTER LANGUAGE=XL2HB"]
+        return PJL.uel + Array((lines.joined(separator: "\n") + "\n\(streamHeader)\n").utf8)
     }
 
-    /// `BeginImage`'s `CommentData`: `0, 3, 1`, then per plane `1, 5, plane, 4, codec`. Constant
-    /// across every page tried, whatever planes carried ink; what the fields mean beyond the codec
-    /// word and the block method 4 is not established.
-    static var imageComment: [Int] {
-        [0, 3, 1] + (0..<4).flatMap { [1, 5, $0, XL2HBBlock.method, XL2HBPlaneCodec.forPlane[$0].headerWord] }
+    /// `BeginImage`'s `CommentData`: `0, 3`, then 1 for a colour job and 0 for a grayscale one, then
+    /// per plane `1, 5, plane, method, codec`. The same whatever planes carry ink; what the fields mean
+    /// beyond the block's method and codec words is not established.
+    static func imageComment(mono: Bool, fine: Bool) -> [Int] {
+        [0, 3, mono ? 0 : 1]
+            + (0..<4).flatMap { plane in
+                let format = XL2HBRowFormat.forPlane(plane, fine: fine)
+                return [1, 5, plane, format.method, format.codecWord]
+            }
     }
 
-    /// Everything from `BeginSession` to `BeginImage`.
-    public static func pageHeader(_ page: XL2HBPage) -> [UInt8] {
+    public static var sessionHeader: [UInt8] {
         var out = Tags()
         out.ubyte(0, .measure)
         out.uint16XY(600, 600, .unitsPerMeasure)
@@ -53,109 +117,92 @@ public enum XL2HBJob {
         out.ubyte(0, .sourceType)
         out.ubyte(1, .dataOrg)
         out.op(.openDataSource)
+        return out.bytes
+    }
+
+    /// `BeginPage` to `BeginImage`.
+    public static func pageHeader(_ page: XL2HBPage, mono: Bool) -> [UInt8] {
+        var out = Tags()
+        if page.bottomUp { out.ubyte(bottomUpComment, .commentData) }
         out.ubyte(0, .orientation)
-        out.ubyte(1, .mediaSource)
-        out.ubyte(page.mediaSize, .mediaSize)
+        if let source = UInt8(exactly: page.source.rawValue) {
+            out.ubyte(source, .mediaSource)
+        } else {
+            out.uint16(page.source.rawValue, .mediaSource)
+        }
+        out.size(page.paper.size)
         out.ubyteArray(Array(page.mediaType.utf8), .mediaType)
-        out.ubyte(0, .simplexPageMode)
+        switch page.duplex {
+        case .none: out.ubyte(0, .simplexPageMode)
+        case .longEdge: out.ubyte(longEdgeMode, .duplexPageMode)
+        case .shortEdge: out.ubyte(shortEdgeMode, .duplexPageMode)
+        }
         out.op(.beginPage)
-        // 100 units at 600 per inch is the 12 pt margin Brother's driver uses on every edge.
-        out.sint16XY(100, 100, .pageOrigin)
+        out.sint16XY(XL2HBPaper.origin, XL2HBPaper.origin, .pageOrigin)
         out.op(.setPageOrigin)
         out.ubyte(0, .colorMapping)
-        out.ubyte(0, .colorDepth)
-        out.uint16(page.bytesPerRow * 8, .sourceWidth)
-        out.uint16(page.height, .sourceHeight)
-        out.uint16XY(page.bytesPerRow * 8, page.height, .destinationSize)
-        out.uint16Array(imageComment, .commentData)
+        out.ubyte(page.fine ? 1 : 0, .colorDepth)
+        out.uint16(page.pixelsPerRow, .sourceWidth)
+        out.uint16(page.paper.declaredHeight, .sourceHeight)
+        out.uint16XY(page.pixelsPerRow, page.paper.declaredHeight, .destinationSize)
+        out.uint16Array(imageComment(mono: mono, fine: page.fine), .commentData)
         out.uint16(0, .pageCopies)
         out.op(.beginImage)
         return out.bytes
     }
 
-    /// `EndImage` to the end of the job.
-    public static var trailer: [UInt8] {
+    public static var pageTrailer: [UInt8] {
         var out = Tags()
         out.op(.endImage)
         out.uint16(0, .pageCopies)
         out.op(.endPage)
+        return out.bytes
+    }
+
+    public static var trailer: [UInt8] {
+        var out = Tags()
         out.op(.closeDataSource)
         out.op(.endSession)
         return out.bytes + PJL.uel + PJL.uel
     }
 
-    /// A whole job. `planes[n][y]` is plane n's row y, `page.bytesPerRow` bytes each.
-    public static func write(
-        page: XL2HBPage, planes: [[[UInt8]]], jobTime: String, to sink: inout some ByteSink
-    ) throws {
-        precondition(planes.count == 4 && planes.allSatisfy { $0.count == page.height })
-        try sink.write(pjlHeader(jobTime: jobTime))
-        try sink.write(pageHeader(page))
-        var image = XL2HBImageEncoder(bytesPerRow: page.bytesPerRow)
-        for y in 0..<page.height {
-            try planes[0][y].withUnsafeBytes { k in
-                try planes[1][y].withUnsafeBytes { c in
-                    try planes[2][y].withUnsafeBytes { m in
-                        try planes[3][y].withUnsafeBytes { yellow in
-                            try image.writeLine([k, c, m, yellow], to: &sink)
+    /// A page and its ink. `planes[n][y]` is plane n's row y, `page.height` rows of
+    /// `page.bytesPerRow` bytes, in reading order whichever way the page is sent: a bit to a pixel, or on a
+    /// fine page four, holding 0 to 8.
+    public struct PlanarPage: Equatable, Sendable {
+        public var page: XL2HBPage
+        public var planes: [[[UInt8]]]
+
+        public init(page: XL2HBPage, planes: [[[UInt8]]]) {
+            self.page = page
+            self.planes = planes
+        }
+    }
+
+    /// A whole job around planes already halftoned.
+    public static func write(_ pages: [PlanarPage], settings: XL2HBSettings, to sink: inout some ByteSink) throws {
+        try sink.write(pjlHeader(settings) + sessionHeader)
+        for item in pages {
+            let page = item.page
+            let planes = item.planes
+            precondition(planes.count == 4 && planes.allSatisfy { $0.count == page.height })
+            try sink.write(pageHeader(page, mono: settings.colorMode == .mono))
+            var image = XL2HBImageEncoder(bytesPerRow: page.bytesPerRow, bottomUp: page.bottomUp, fine: page.fine)
+            for y in 0..<page.height {
+                try planes[0][y].withUnsafeBytes { k in
+                    try planes[1][y].withUnsafeBytes { c in
+                        try planes[2][y].withUnsafeBytes { m in
+                            try planes[3][y].withUnsafeBytes { yellow in
+                                try image.writeLine([k, c, m, yellow], to: &sink)
+                            }
                         }
                     }
                 }
             }
+            try image.finish(to: &sink)
+            try sink.write(pageTrailer)
         }
-        try image.finish(to: &sink)
         try sink.write(trailer)
-    }
-
-    /// The planes of a one-page job, decoded. Each is `height` rows of `bytesPerRow` bytes.
-    public struct Decoded: Equatable, Sendable {
-        public var width: Int
-        public var height: Int
-        public var bytesPerRow: Int
-        public var planes: [[[UInt8]]]
-    }
-
-    public static func decode(_ job: [UInt8]) throws -> Decoded {
-        let stream = try PCLXLReader.parse(job)
-        guard stream.streamHeader.hasPrefix(") BROTHER XL2HB") else {
-            throw PCLXLError.malformed("not an XL2HB stream: \(stream.streamHeader)")
-        }
-        var decoded: Decoded?
-        for record in stream.operators {
-            switch PCLXLOperator(rawValue: record.tag) {
-            case .beginImage:
-                guard decoded == nil else {
-                    throw PCLXLError.malformed("more than one XL2HB image; only one page is modelled")
-                }
-                // Brother writes both as uint16; anything outside that, or signed and negative, is a
-                // damaged job, and must be refused before it sizes an allocation.
-                guard let width = record[.sourceWidth]?.intValue, let height = record[.sourceHeight]?.intValue,
-                    (8...65535).contains(width), width % 8 == 0, (1...65535).contains(height)
-                else { throw PCLXLError.malformed("BeginImage without a usable SourceWidth/SourceHeight") }
-                let empty = [[UInt8]](repeating: [UInt8](repeating: 0, count: width / 8), count: height)
-                decoded = Decoded(
-                    width: width, height: height, bytesPerRow: width / 8, planes: [empty, empty, empty, empty])
-            case .readImage:
-                guard let page = decoded, let data = record.data, let plane = record[.commentData]?.intValue,
-                    (0..<4).contains(plane), let start = record[.startLine]?.intValue,
-                    let blockHeight = record[.blockHeight]?.intValue
-                else { throw PCLXLError.malformed("ReadImage outside an XL2HB image or without its attributes") }
-                let block = try XL2HBBlock.decode(data)
-                // Both ends checked: a signed StartLine can be negative in a damaged job.
-                guard block.codec == XL2HBPlaneCodec.forPlane[plane], block.bytesPerRow == page.bytesPerRow,
-                    block.rows.count == blockHeight, start >= 0, start + blockHeight <= page.height
-                else { throw PCLXLError.malformed("XL2HB block disagrees with its ReadImage or the image") }
-                for (index, row) in block.rows.enumerated() {
-                    // In place: copying the page out and back would copy every plane for each block.
-                    let pixels = try block.codec.decode(row[...], bytesPerRow: page.bytesPerRow)
-                    decoded?.planes[plane][start + index] = pixels
-                }
-            default:
-                break
-            }
-        }
-        guard let page = decoded else { throw PCLXLError.malformed("XL2HB job without an image") }
-        return page
     }
 }
 
@@ -174,6 +221,16 @@ private struct Tags {
         bytes.append(PCLXLDataTag.uint16.rawValue)
         le16(value)
         attr(attribute)
+    }
+
+    mutating func size(_ size: XL2HBPaper.Size) {
+        switch size {
+        case .code(let code): ubyte(code, .mediaSize)
+        case .name(let name): ubyteArray(Array(name.utf8), .mediaSize)
+        case .custom(let width, let height):
+            uint16XY(width, height, .customMediaSize)
+            ubyte(PCLXLMeasure.tenthsOfAMillimeter.rawValue, .customMediaSizeUnits)
+        }
     }
 
     mutating func uint16XY(_ x: Int, _ y: Int, _ attribute: PCLXLAttribute) {

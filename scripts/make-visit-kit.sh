@@ -45,6 +45,12 @@ jobs=(
     "22-hl2140-tray-1.prn|HL-2140-series|hl2140|InputSlot=Tray1"
     "23-hl2140-manual-feed.prn|HL-2140-series|hl2140|InputSlot=Manual"
     "24-hl2140-ten-pages.prn|HL-2140-series|hl2140-ten-pages|"
+    # XL2HB, for the host-based colour models — and for the PCL XL ones too if PCL XL fails, since
+    # Brother's own Linux driver for those sends them XL2HB from the very same filter.
+    "30-xl2hb-baseline.prn|HL-3150CDW-series|colour|"
+    "31-xl2hb-neutral-page.prn|HL-3150CDW-series|gray|"
+    "32-xl2hb-duplex-long-edge.prn|HL-3150CDW-series|two-pages|Duplex=DuplexNoTumble"
+    "33-xl2hb-duplex-short-edge.prn|HL-3150CDW-series|two-pages|Duplex=DuplexTumble"
 )
 
 for entry in "${jobs[@]}"; do

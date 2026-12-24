@@ -35,11 +35,12 @@ extension PxlTool {
             language = "Brother host-based mono"
             findings = BrotherMonoValidator.check(job: job, bytesPerRow: try options.integer("--bytes-per-row"))
         } else {
-            language = "PCL XL"
+            let hostBasedColour = XL2HBJob.recognizes(job)
+            language = hostBasedColour ? "Brother XL2HB" : "PCL XL"
             if options.values["--bytes-per-row"] != nil {
-                throw ToolError.message("--bytes-per-row applies to the mono format only; a PCL XL job states its own width")
+                throw ToolError.message("--bytes-per-row applies to the mono format only; a \(language) job states its own width")
             }
-            findings = PCLXLValidator.check(job: job)
+            findings = hostBasedColour ? XL2HBValidator.check(job: job) : PCLXLValidator.check(job: job)
         }
 
         for finding in findings {

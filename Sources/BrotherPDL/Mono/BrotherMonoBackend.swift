@@ -137,7 +137,7 @@ public struct BrotherMonoBackend: PDLBackend {
             "@PJL SET RESOLUTION = \(geometry.dpi)",
             "@PJL SET ECONOMODE = \(options.tonerSave ? "ON" : "OFF")",
             "@PJL SET SOURCETRAY = \(sourceTray)",
-            "@PJL SET MEDIATYPE = PLAIN",
+            "@PJL SET MEDIATYPE = \(options.mediaType.brlaserName ?? "PLAIN")",
             "@PJL SET PAPER = \(paper)",
             "@PJL SET PAGEPROTECT = AUTO",
             "@PJL SET ORIENTATION = PORTRAIT",
@@ -175,6 +175,25 @@ public struct BrotherMonoBackend: PDLBackend {
         case "Legal": "LEGAL"
         case "Letter": "LETTER"
         default: nil
+        }
+    }
+}
+
+extension JobOptions.MediaType {
+    /// The PJL `MEDIATYPE` value, or nil for paper brlaser has no name for. From `brlaser.drv.in`
+    /// (version 6), like the rest of this format.
+    var brlaserName: String? {
+        switch self {
+        case .plain: "PLAIN"
+        case .thin: "THIN"
+        case .thick: "THICK"
+        case .thicker: "THICKER"
+        case .bond: "BOND"
+        case .transparency: "TRANS"
+        case .envelope: "ENV"
+        case .envelopeThick: "ENV-THICK"
+        case .envelopeThin: "ENV-THIN"
+        case .recycled, .glossy, .postcard, .label: nil
         }
     }
 }

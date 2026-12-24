@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Builds a corpus of XL2HB jobs from Brother's own filter, for the XL2HB prototype to be checked against.
+"""Builds a corpus of XL2HB jobs from Brother's own filter, for this driver's XL2HB to be checked against.
 
 usage: scripts/xl2hb-corpus.py <output-dir>
 
-Each page is a synthetic US Letter PPM at the size Brother's driver feeds its filter (4900 x 6400,
-from the package's `paperinfij2`), run through `scripts/xl2hb-reference.sh`, which verifies the
-pinned package and blanks JOBTIME. The jobs land in <output-dir>; then, with the scratch package
-from AGENTS.md:
+Each page is a synthetic PPM at the size Brother's driver feeds its filter for that paper (4900 x
+6400 for US Letter, from the package's `paperinfij2`), run through `scripts/xl2hb-reference.sh`,
+which verifies the pinned package and blanks JOBTIME. The first nine jobs vary the pixels at the
+filter's default settings; two of those pages come again at its "Fine" resolution. The rest keep one small mark and vary one setting each: every paper,
+every media type, the trays, both kinds of duplex, colour modes, toner save, several pages. The
+jobs land in <output-dir>; then, with the scratch package from AGENTS.md:
 
     XL2HB_REFERENCE_DIR=<output-dir> swift test --filter XL2HBReference
 
-decodes every job to its four planes, re-encodes them with BrotherPDL's XL2HB prototype and
-requires the bytes to come back identical. Brother's filter is 32-bit x86, so this runs on a
+decodes every job to its settings and its four planes, writes them again with BrotherPDL's XL2HB
+code and requires the bytes to come back identical, or for a "Fine" job, whose rows this driver
+packs in its own way, the same settings and pixels. Brother's filter is 32-bit x86, so this runs on a
 Linux x86 host only and is not part of CI. Nothing it writes belongs in the repository.
 
 Why the page size matters: the filter does not scale its input. An earlier round of notes was
@@ -20,6 +23,7 @@ filter is given in normal use.
 """
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -97,21 +101,83 @@ def pages():
     yield 'mixed', pixels
 
 
+PAPERS = os.path.join(os.environ.get('BROTHER_ROOT', '/opt/brother/Printers/hl3140cw'), 'inf', 'paperinfij2')
+MEDIA_TYPES = ['Thin', 'Thick', 'Thicker', 'BOND', 'Recycled', 'Env', 'EnvThin', 'EnvThick', 'Glossy', 'PostCard', 'Label']
+
+
+def marked(width, height, page_number=0):
+    """A page whose mark is off-centre both ways, so that turning or shifting it changes the job."""
+    pixels = bytearray(b'\xff' * (width * height * 3))
+    for y in range(300 + 40 * page_number, 340 + 40 * page_number):
+        for x0, x1, colour in [(200, 700, (0, 0, 0)), (800, 1100, (200, 40, 40)), (1100, 1400, (128, 128, 128))]:
+            pixels[(y * width + x0) * 3:(y * width + x1) * 3] = bytes(colour) * (x1 - x0)
+    pixels[-3 * width:] = bytes(3 * width)
+    return ppm(width, height, pixels)
+
+
+def ppm(width, height, pixels):
+    return b'P6\n%d %d\n255\n' % (width, height) + bytes(pixels)
+
+
+def settings():
+    """(job name, PPM pages, settings by the names in Brother's own settings file)"""
+    one, two = marked(WIDTH, HEIGHT), marked(WIDTH, HEIGHT) + marked(WIDTH, HEIGHT, 1)
+    three = two + marked(WIDTH, HEIGHT, 2)
+    papers = {}
+    with open(PAPERS) as table:
+        for line in table:
+            entry = re.match(r'\s*(\S+):\s*(\d+)\s+(\d+)', line)
+            if entry:
+                papers[entry[1]] = (int(entry[2]), int(entry[3]))
+    if len(papers) < 20:
+        raise SystemExit('%s lists %d papers; expected 24' % (PAPERS, len(papers)))
+    for paper, size in papers.items():
+        yield 'paper-' + paper, marked(*size), 'PageSize=' + paper
+    for media in MEDIA_TYPES:
+        yield 'media-' + media, one, 'MediaType=' + media
+    yield 'media-Label-tray1', one, 'MediaType=Label InputSlot=Tray1'
+    yield 'tray1', one, 'InputSlot=Tray1'
+    yield 'manual', one, 'InputSlot=Manual'
+    yield 'colour-forced', one, 'BRMonoColor=FullColor'
+    yield 'gray', one, 'BRMonoColor=Mono'
+    yield 'gray-tonersave', one, 'BRMonoColor=Mono TonerSaveMode=ON'
+    yield 'tonersave', one, 'TonerSaveMode=ON'
+    yield 'less-curl', one, 'BRImproveOutput=BRLessPaperCurl'
+    yield 'fix-intensity', one, 'BRImproveOutput=BRFixIntensity'
+    yield 'enhance-black', one, 'BREnhanceBlkPrt=ON'
+    yield 'pages', three, ''
+    yield 'long-edge', three, 'BRDuplex=DuplexNoTumble'
+    yield 'short-edge', three, 'BRDuplex=DuplexTumble'
+    yield 'fine-gray', one, 'BRResolution=Fine BRMonoColor=Mono'
+    yield 'fine-long-edge-a4', marked(*papers['A4']) * 2, 'PageSize=A4 BRDuplex=DuplexNoTumble BRResolution=Fine'
+    yield 'long-edge-gray-a4', marked(*papers['A4']) * 2, 'PageSize=A4 BRDuplex=DuplexNoTumble BRMonoColor=Mono'
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__.splitlines()[2], file=sys.stderr)
         return 64
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
-    with tempfile.TemporaryDirectory() as work:
-        for name, pixels in pages():
-            ppm = os.path.join(work, name + '.ppm')
-            with open(ppm, 'wb') as f:
-                f.write(b'P6\n%d %d\n255\n' % (WIDTH, HEIGHT))
-                f.write(pixels)
-            subprocess.run([os.path.join(HERE, 'xl2hb-reference.sh'), ppm, os.path.join(out, name + '.xl2hb')],
-                           check=True)
-            os.remove(ppm)
+    script = os.path.join(HERE, 'xl2hb-reference.sh')
+    # Once up front, because the list of papers comes with it. Every run then verifies and installs
+    # the package again, so they go one at a time.
+    subprocess.run([script, '--setup'], check=True)
+
+    def reference(name, data, options=''):
+        with tempfile.TemporaryDirectory() as work:
+            page_file = os.path.join(work, name + '.ppm')
+            with open(page_file, 'wb') as f:
+                f.write(data)
+            subprocess.run([script, page_file, os.path.join(out, name + '.xl2hb')], check=True,
+                           env={**os.environ, 'XL2HB_SETTINGS': options})
+
+    for name, pixels in pages():
+        reference(name, ppm(WIDTH, HEIGHT, pixels))
+        if name in ('edges', 'mixed'):
+            reference('fine-' + name, ppm(WIDTH, HEIGHT, pixels), 'BRResolution=Fine')
+    for name, data, options in settings():
+        reference(name, data, options)
     return 0
 
 

@@ -48,9 +48,9 @@ pxltool usb-probe --pjl yes | tee probe.txt
 - **"supported by this driver"** → carry on.
 - **"accepts PCL XL … not in this driver's model list"** → carry on; note the exact `MDL:` text so a
   PPD can be added.
-- **"not supported"** and `CMD:` shows only `XL2HB` (colour) → skip to step 6 and collect logs.
-  This unit is host-based only, the PCL XL jobs below will print garbage or nothing, and the project
-  needs the XL2HB work instead. Do not run the numbered colour jobs.
+- **`CMD:` shows `XL2HB` and no PCL language** (a colour model such as the HL-3140CW, HL-3150CDW or
+  MFC-9130CW) → this unit is host-based only, and the PCL XL jobs would print garbage or nothing.
+  Skip jobs 01–10, run 30–33 instead, and measure sheet 30 in step 4.
 - The PJL replies list every setting the firmware knows (`INFO VARIABLES`). Keep `probe.txt`: it
   says which of `ECONOMODE`, `RENDERMODE`, `SOURCETRAY`, `RESOLUTION` exist, and their legal values.
 
@@ -83,7 +83,21 @@ text** (`PCL XL error … Operator: … Position: …`); copy it into the table.
 | `21-hl2140-toner-save` | HL-2140 only: toner save on | Visibly lighter than 20? |
 | `22`–`24` | HL-2140 only: tray 1, manual feed, ten pages | See `CHECKLIST-HL-2140.md` |
 
+| `30-xl2hb-baseline` | calibration page in XL2HB, Brother's host-based colour language | Does XL2HB print at all? Are the four planes the toners we think they are? |
+| `31-xl2hb-neutral-page` | no colour anywhere | Printed with black toner only? |
+| `32-xl2hb-duplex-long-edge` | two pages, long-edge binding | Back page the right way up when turned like a book, **and not mirrored**? |
+| `33-xl2hb-duplex-short-edge` | two pages, short-edge binding | Back page the right way up when flipped like a notepad? |
+
 If 01 prints correctly, 02 and 03 can be skipped.
+
+Run 30–33 on a host-based model, and on a PCL XL model **if 01 to 03 all failed**: Brother's own
+Linux driver sends XL2HB to the MFC-9330CDW, MFC-9340CDW and HL-3170CDW as well, so it is a second
+way in. If 01 printed, 30 is still worth one sheet — it is the only chance to learn whether the
+format is right on a printer that has another way to show the same page.
+
+Sheet 30 is also the first look at this driver's own colours and dots, which have never been
+calibrated. Photograph it next to a sheet from any other driver if there is one, and note the
+gray ramp (which steps can be told apart at each end) and whether light tints look grainy.
 
 ## 4. Measure sheet 01
 
@@ -131,6 +145,10 @@ the photos, and this table.
 | 10 | | | |
 | 20 | | | |
 | 21 | | | |
+| 30 | | | |
+| 31 | | | |
+| 32 | | | |
+| 33 | | | |
 
 Margins on sheet 01 (mm): top ____ bottom ____ left ____ right ____
 
