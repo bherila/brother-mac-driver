@@ -225,7 +225,7 @@ enum PxlTool {
             }
             for (index, page) in try XL2HBJob.decode(job).pages.enumerated() {
                 let name = "page-" + String(format: "%03d", index + 1) + ".png"
-                let pageWidth = page.page.bytesPerRow * 8, pageHeight = page.page.height
+                let pageWidth = page.page.pixelsPerRow, pageHeight = page.page.height
                 try writePNG(
                     page.preview(), width: pageWidth, height: pageHeight, format: .rgb8, to: url.appendingPathComponent(name))
                 write("\(name): \(pageWidth)×\(pageHeight) dots in four toners", to: FileHandle.standardOutput)

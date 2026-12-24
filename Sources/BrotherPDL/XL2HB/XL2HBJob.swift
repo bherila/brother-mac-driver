@@ -25,13 +25,23 @@ public struct XL2HBPage: Sendable, Equatable {
     /// takes a mirror across as well, which the filter does not do: presumably 16 asks for it.
     public var bottomUp = false
 
+    /// Brother's "Fine": nine amounts of toner to a pixel instead of two, at the same 600 dpi.
+    public var fine = false
+
     public init(paper: XL2HBPaper) { self.paper = paper }
 
     public static let letter = XL2HBPage(paper: .letter)
 
     public var height: Int { paper.height }
-    /// Rows are padded to a multiple of 4 bytes; 4900 pixels become 616 bytes and a SourceWidth of 4928.
-    public var bytesPerRow: Int { (paper.width + 31) / 32 * 4 }
+    /// Pixels to a row as sent, which is always 4 bytes' worth: `SourceWidth`.
+    public var pixelsPerRow: Int { Self.pixelsPerRow(paper.width, fine: fine) }
+    public var bytesPerRow: Int { pixelsPerRow / (fine ? 2 : 8) }
+
+    /// 4900 pixels become 4928 at one bit each, and 4904 at four.
+    static func pixelsPerRow(_ width: Int, fine: Bool) -> Int {
+        let unit = fine ? 8 : 32
+        return (width + unit - 1) / unit * unit
+    }
 }
 
 /// What holds for a whole XL2HB job.
@@ -42,6 +52,8 @@ public struct XL2HBSettings: Sendable, Equatable {
     public var improveOutput = JobOptions.ImproveOutput.off
     /// Sent for a colour job only. The dots change as well: `XL2HBSeparation.richBlack`.
     public var enhanceBlack = false
+    /// Goes with `XL2HBPage.fine`, on every page.
+    public var fine = false
 
     public init(colorMode: JobOptions.ColorMode = .auto, jobTime: String? = nil) {
         self.colorMode = colorMode
@@ -52,6 +64,7 @@ public struct XL2HBSettings: Sendable, Equatable {
         self.init(colorMode: options.colorMode, jobTime: options.jobTime)
         improveOutput = options.improveOutput
         enhanceBlack = options.enhanceBlack && options.colorMode != .mono
+        fine = options.fine
     }
 }
 
@@ -76,7 +89,7 @@ public enum XL2HBJob {
             "@PJL SET COLORADAPT=\(settings.colorMode == .auto ? "ON" : "OFF")",
             "@PJL SET LESSPAPERCURL=\(settings.improveOutput == .lessPaperCurl ? "ON" : "OFF")",
             "@PJL SET FIXINTENSITYUP=\(settings.improveOutput == .fixIntensity ? "ON" : "OFF")",
-            "@PJL SET APTMODE=OFF",
+            "@PJL SET APTMODE=\(settings.fine ? "ON4" : "OFF")",
         ]
         if !mono {
             lines += ["@PJL SET IMPROVEGRAY=OFF", "@PJL SET UCRGCRFORIMAGE=\(settings.enhanceBlack ? "ON" : "OFF")"]
@@ -86,11 +99,14 @@ public enum XL2HBJob {
     }
 
     /// `BeginImage`'s `CommentData`: `0, 3`, then 1 for a colour job and 0 for a grayscale one, then
-    /// per plane `1, 5, plane, 4, codec`. The same whatever planes carry ink; what the fields mean
-    /// beyond the codec word and the block method 4 is not established.
-    static func imageComment(mono: Bool) -> [Int] {
+    /// per plane `1, 5, plane, method, codec`. The same whatever planes carry ink; what the fields mean
+    /// beyond the block's method and codec words is not established.
+    static func imageComment(mono: Bool, fine: Bool) -> [Int] {
         [0, 3, mono ? 0 : 1]
-            + (0..<4).flatMap { [1, 5, $0, XL2HBBlock.method, XL2HBPlaneCodec.forPlane[$0].headerWord] }
+            + (0..<4).flatMap { plane in
+                let format = XL2HBRowFormat.forPlane(plane, fine: fine)
+                return [1, 5, plane, format.method, format.codecWord]
+            }
     }
 
     public static var sessionHeader: [UInt8] {
@@ -125,11 +141,11 @@ public enum XL2HBJob {
         out.sint16XY(XL2HBPaper.origin, XL2HBPaper.origin, .pageOrigin)
         out.op(.setPageOrigin)
         out.ubyte(0, .colorMapping)
-        out.ubyte(0, .colorDepth)
-        out.uint16(page.bytesPerRow * 8, .sourceWidth)
+        out.ubyte(page.fine ? 1 : 0, .colorDepth)
+        out.uint16(page.pixelsPerRow, .sourceWidth)
         out.uint16(page.paper.declaredHeight, .sourceHeight)
-        out.uint16XY(page.bytesPerRow * 8, page.paper.declaredHeight, .destinationSize)
-        out.uint16Array(imageComment(mono: mono), .commentData)
+        out.uint16XY(page.pixelsPerRow, page.paper.declaredHeight, .destinationSize)
+        out.uint16Array(imageComment(mono: mono, fine: page.fine), .commentData)
         out.uint16(0, .pageCopies)
         out.op(.beginImage)
         return out.bytes
@@ -151,7 +167,8 @@ public enum XL2HBJob {
     }
 
     /// A page and its ink. `planes[n][y]` is plane n's row y, `page.height` rows of
-    /// `page.bytesPerRow` bytes, in reading order whichever way the page is sent.
+    /// `page.bytesPerRow` bytes, in reading order whichever way the page is sent: a bit to a pixel, or on a
+    /// fine page four, holding 0 to 8.
     public struct PlanarPage: Equatable, Sendable {
         public var page: XL2HBPage
         public var planes: [[[UInt8]]]
@@ -170,7 +187,7 @@ public enum XL2HBJob {
             let planes = item.planes
             precondition(planes.count == 4 && planes.allSatisfy { $0.count == page.height })
             try sink.write(pageHeader(page, mono: settings.colorMode == .mono))
-            var image = XL2HBImageEncoder(bytesPerRow: page.bytesPerRow, bottomUp: page.bottomUp)
+            var image = XL2HBImageEncoder(bytesPerRow: page.bytesPerRow, bottomUp: page.bottomUp, fine: page.fine)
             for y in 0..<page.height {
                 try planes[0][y].withUnsafeBytes { k in
                     try planes[1][y].withUnsafeBytes { c in

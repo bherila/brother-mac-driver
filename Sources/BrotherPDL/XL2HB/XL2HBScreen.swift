@@ -1,4 +1,4 @@
-/// The dot patterns that turn toner coverage into the 1-bit planes XL2HB carries.
+/// The dot patterns that turn toner coverage into the planes XL2HB carries.
 ///
 /// These are this project's own screens, computed below; Brother's are tables in its driver
 /// package and are neither copied nor used. What they look like on paper has not been seen.
@@ -28,6 +28,11 @@ struct XL2HBScreen: Sendable {
     /// Row by row, `tile` x `tile`: a pixel is printed when its coverage is above this. Never 255,
     /// so full coverage is solid; never below 0, so no coverage is blank.
     let thresholds: [UInt8]
+
+    /// How dots grow, first pixel first. `stage` is the pixel's place in its own dot, counting the first
+    /// and the last few as one, and `turn` that dot's place among the others.
+    private let growth: [(stage: Int, turn: Int, rank: Int, index: Int)]
+    private let dots: Int
 
     /// Pixels a dot starts with, and that the last hole in a dark tint ends with. A single 600 dpi
     /// pixel is smaller than the laser's own spot, so light tints get fewer dots of this size
@@ -104,5 +109,53 @@ struct XL2HBScreen: Sendable {
             thresholds[entry.index] = UInt8(place * 255 / keyed.count)
         }
         self.thresholds = thresholds
+        growth = keyed
+        dots = centres.count
+    }
+
+    // MARK: Fine
+
+    /// `fineAmounts` of each plane's screen, in the order of `forPlane`.
+    static let fineForPlane: [[UInt8]] = forPlane.map { $0.fineAmounts() }
+
+    /// The same dots with their edges graded, for "Fine" images: the amount, 0 to 8, at
+    /// `[(y * tile + x) * 256 + coverage]`.
+    ///
+    /// Dots grow in the same order, but all of them together, an eighth of a pixel at a time, so the
+    /// dots of an even tint are the same size. An eighth is only ever used on a pixel whose right-hand
+    /// neighbour is already solid; every other is added whole. Brother's screens nearly
+    /// always keep to that too (`docs/protocol-notes.md`), which suggests that a part of a pixel is printed
+    /// against its right edge: anywhere else it would be a sliver on its own.
+    func fineAmounts() -> [UInt8] {
+        let tile = Self.tile, solid = Int(XL2HBLevelCodec.solid)
+        let last = growth.map(\.stage).max() ?? 0
+        var stages = [Int](repeating: 0, count: tile * tile)
+        for pixel in growth { stages[pixel.index] = pixel.stage }
+
+        var steps: [(stage: Int, part: Int, turn: Int, rank: Int, index: Int, eighths: Int)] = []
+        for (stage, turn, rank, index) in growth {
+            let right = index / tile * tile + (index + 1) % tile
+            if stage == 0 || stage == last {
+                steps.append((stage, 0, turn, rank, index, solid))
+            } else if stages[right] < stage {
+                for part in 0..<solid { steps.append((stage, part, turn, rank, index, 1)) }
+            } else {
+                // Spread over the dots, for the coverage to rise as evenly as it does by eighths.
+                steps.append((stage, turn * solid / dots, turn, rank, index, solid))
+            }
+        }
+        steps.sort { ($0.stage, $0.part, $0.turn, $0.rank) < ($1.stage, $1.part, $1.turn, $1.rank) }
+
+        // A step is taken when the coverage is above its place, as with `thresholds`.
+        var amounts = [UInt8](repeating: 0, count: tile * tile * 256)
+        var place = 0
+        for step in steps {
+            let threshold = place * 255 / (tile * tile * solid)
+            amounts[step.index * 256 + threshold + 1] += UInt8(step.eighths)
+            place += step.eighths
+        }
+        // So far what each coverage adds to the one below it.
+        for entry in amounts.indices where entry % 256 != 0 { amounts[entry] += amounts[entry - 1] }
+        return amounts
     }
 }

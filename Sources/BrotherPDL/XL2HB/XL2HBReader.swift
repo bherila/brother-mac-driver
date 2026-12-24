@@ -29,9 +29,10 @@ extension XL2HBJob {
                     throw PCLXLError.malformed("BeginImage outside a page, or a second image on one")
                 }
                 let size = try imageSize(record)
+                described.fine = size.fine
                 described.paper = paper(described.paper.size, image: size)
                 let empty = [[UInt8]](
-                    repeating: [UInt8](repeating: 0, count: size.width / 8), count: described.height)
+                    repeating: [UInt8](repeating: 0, count: described.bytesPerRow), count: described.height)
                 decoded.pages.append(PlanarPage(page: described, planes: [empty, empty, empty, empty]))
                 inImage = true
             case .readImage:
@@ -39,11 +40,11 @@ extension XL2HBJob {
                     throw PCLXLError.malformed("ReadImage outside an XL2HB image")
                 }
                 let described = decoded.pages[last].page
-                let block = try self.block(record, bytesPerRow: described.bytesPerRow, height: described.height)
+                let block = try self.block(record, of: described)
                 for (index, row) in block.rows.enumerated() {
                     let line = described.bottomUp ? described.height - 1 - block.start - index : block.start + index
                     // In place: copying the page out and back would copy every plane for each block.
-                    decoded.pages[last].planes[block.plane][line] = try XL2HBPlaneCodec.forPlane[block.plane]
+                    decoded.pages[last].planes[block.plane][line] = try block.codec
                         .decode(row[...], bytesPerRow: described.bytesPerRow)
                 }
             case .endImage:
@@ -67,6 +68,7 @@ extension XL2HBJob {
         }
         if lines.contains("@PJL SET LESSPAPERCURL=ON") { settings.improveOutput = .lessPaperCurl }
         if lines.contains("@PJL SET FIXINTENSITYUP=ON") { settings.improveOutput = .fixIntensity }
+        settings.fine = lines.contains("@PJL SET APTMODE=ON4")
         settings.enhanceBlack = lines.contains("@PJL SET UCRGCRFORIMAGE=ON")
         let prefix = "@PJL SET JOBTIME = \""
         if let line = lines.first(where: { $0.hasPrefix(prefix) && $0.hasSuffix("\"") && $0.count > prefix.count }) {
@@ -114,43 +116,49 @@ extension XL2HBJob {
 
     /// The stream carries the padded width and the declared height; the paper's own come from the
     /// table, if it has this paper at this size.
-    static func paper(_ size: XL2HBPaper.Size, image: (width: Int, height: Int)) -> XL2HBPaper {
+    static func paper(_ size: XL2HBPaper.Size, image: (width: Int, height: Int, fine: Bool)) -> XL2HBPaper {
         if let known = XL2HBPaper.byName.values.first(where: { $0.size == size }),
-            (known.width + 31) / 32 * 32 == image.width, known.declaredHeight == image.height {
+            XL2HBPage.pixelsPerRow(known.width, fine: image.fine) == image.width, known.declaredHeight == image.height {
             return known
         }
         return XL2HBPaper(size: size, width: image.width, height: image.height)
     }
 
-    static func imageSize(_ record: PCLXLOperatorRecord) throws -> (width: Int, height: Int) {
+    static func imageSize(_ record: PCLXLOperatorRecord) throws -> (width: Int, height: Int, fine: Bool) {
         // Brother writes both as uint16; anything outside that, or signed and negative, is a
         // damaged job, and must be refused before it sizes an allocation.
+        let fine: Bool
+        switch record[.colorDepth]?.intValue {
+        case 0?: fine = false
+        case 1?: fine = true
+        case let other: throw PCLXLError.malformed("BeginImage ColorDepth \(other.map(String.init) ?? "missing")")
+        }
         guard let width = record[.sourceWidth]?.intValue, let height = record[.sourceHeight]?.intValue,
-            (32...65535).contains(width), width % 32 == 0, (1...65535).contains(height)
+            (1...65535).contains(width), XL2HBPage.pixelsPerRow(width, fine: fine) == width, (1...65535).contains(height)
         else { throw PCLXLError.malformed("BeginImage without a usable SourceWidth/SourceHeight") }
-        return (width, height)
+        return (width, height, fine)
     }
 
     static func block(
-        _ record: PCLXLOperatorRecord, bytesPerRow: Int, height: Int
-    ) throws -> (plane: Int, start: Int, rows: [[UInt8]]) {
+        _ record: PCLXLOperatorRecord, of page: XL2HBPage
+    ) throws -> (plane: Int, start: Int, codec: XL2HBRowFormat, rows: [[UInt8]]) {
         guard let data = record.data, let plane = record[.commentData]?.intValue, (0..<4).contains(plane),
             let start = record[.startLine]?.intValue, let blockHeight = record[.blockHeight]?.intValue
         else { throw PCLXLError.malformed("ReadImage without its attributes") }
         let block = try XL2HBBlock.decode(data)
         // Both ends checked: a signed StartLine can be negative in a damaged job.
-        guard block.codec == XL2HBPlaneCodec.forPlane[plane], block.bytesPerRow == bytesPerRow,
-            block.rows.count == blockHeight, start >= 0, start + blockHeight <= height
+        guard block.codec == .forPlane(plane, fine: page.fine), block.bytesPerRow == page.bytesPerRow,
+            block.rows.count == blockHeight, start >= 0, start + blockHeight <= page.height
         else { throw PCLXLError.malformed("XL2HB block disagrees with its ReadImage or the image") }
-        return (plane, start, block.rows)
+        return (plane, start, block.codec, block.rows)
     }
 }
 
 extension XL2HBJob.PlanarPage {
-    /// The page's dots as 8-bit RGB, `bytesPerRow * 8` pixels across, each toner taking away its own
+    /// The page's dots as 8-bit RGB, `pixelsPerRow` pixels across, each toner taking away its own
     /// component entirely. For looking at a job, not a picture of what a printer's toners look like.
     public func preview() -> [UInt8] {
-        let width = page.bytesPerRow * 8
+        let width = page.pixelsPerRow, fine = page.fine
         var pixels = [UInt8](repeating: 0xFF, count: width * page.height * 3)
         pixels.withUnsafeMutableBufferPointer { pixels in
             for (plane, rows) in planes.enumerated() {
@@ -158,6 +166,16 @@ extension XL2HBJob.PlanarPage {
                 let components = plane == 0 ? 0..<3 : plane - 1..<plane
                 for (y, row) in rows.enumerated() {
                     for (index, byte) in row.enumerated() where byte != 0 {
+                        if fine {
+                            for (half, amount) in [byte >> 4, byte & 15].enumerated() {
+                                let left = UInt8(255 - Int(amount) * 255 / Int(XL2HBLevelCodec.solid))
+                                for component in components {
+                                    let at = (y * width + index * 2 + half) * 3 + component
+                                    pixels[at] = min(pixels[at], left)
+                                }
+                            }
+                            continue
+                        }
                         for bit in 0..<8 where byte & 0x80 >> UInt8(bit) != 0 {
                             for component in components { pixels[(y * width + index * 8 + bit) * 3 + component] = 0 }
                         }
@@ -177,7 +195,7 @@ extension XL2HBJob.PlanarPage {
         guard paper.size == page.paper.size, paper.height == page.height else {
             return "the job is for paper \(page.paper.size), the raster for \(paper.size)"
         }
-        var composer = XL2HBComposer(geometry: geometry, paper: paper, separation: separation)
+        var composer = XL2HBComposer(geometry: geometry, paper: paper, separation: separation, fine: page.fine)
         guard composer.bytesPerRow == page.bytesPerRow else {
             return "the image is \(page.bytesPerRow) bytes across, not \(composer.bytesPerRow)"
         }

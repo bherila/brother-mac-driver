@@ -46,6 +46,7 @@ public enum XL2HBValidator {
 private struct Scan {
     var findings: [PDLFinding] = []
     private var grayscale = false
+    private var fine = false
 
     /// The operators that may come next.
     private var expected: Set<PCLXLOperator> = [.beginSession]
@@ -85,6 +86,7 @@ private struct Scan {
             let value = trimmed(line[line.index(after: equals)...])
             if !seen.insert(name).inserted { findings.append(.warning("pjl", "\(name) is set twice")) }
             if name == "RENDERMODE" { grayscale = value == "GRAYSCALE" }
+            if name == "APTMODE" { fine = value == "ON4" }
             if name == "JOBTIME" {
                 if !value.hasPrefix("\"") || !value.hasSuffix("\"") || !value.dropFirst().dropLast().allSatisfy(\.isNumber) {
                     findings.append(.warning("pjl", "JOBTIME is \(value), not a quoted number"))
@@ -190,7 +192,13 @@ private struct Scan {
             if record[.destinationSize]?.intArray != [size.width, size.height] {
                 findings.append(.warning("image-size", "the image is scaled", at: record.offset))
             }
-            if record[.commentData]?.intArray != XL2HBJob.imageComment(mono: grayscale) {
+            if size.fine != fine {
+                findings.append(
+                    .warning(
+                        "color-depth", "a \(size.fine ? "fine" : "600 dpi") image in a job whose APTMODE is \(fine ? "ON4" : "OFF")",
+                        at: record.offset))
+            }
+            if record[.commentData]?.intArray != XL2HBJob.imageComment(mono: grayscale, fine: size.fine) {
                 findings.append(
                     .warning(
                         "image-comment", "BeginImage's CommentData is not the one for a \(grayscale ? "grayscale" : "colour") job",
@@ -198,13 +206,14 @@ private struct Scan {
             }
             guard var described = page else { return }
             let paper = described.paper.size
+            described.fine = size.fine
             described.paper = XL2HBJob.paper(paper, image: size)
             let known = XL2HBPaper.byName.values.first { $0.size == paper }
             if let known, known != described.paper {
                 findings.append(
                     .warning(
                         "image-size", "the image is \(size.width) x \(size.height); for this paper Brother sends "
-                            + "\((known.width + 31) / 32 * 32) x \(known.declaredHeight)", at: record.offset))
+                            + "\(XL2HBPage.pixelsPerRow(known.width, fine: size.fine)) x \(known.declaredHeight)", at: record.offset))
             } else if known == nil {
                 findings.append(
                     .coverage(
@@ -222,7 +231,7 @@ private struct Scan {
         guard let page else { return }
         let bytesPerRow = page.bytesPerRow
         do {
-            let block = try XL2HBJob.block(record, bytesPerRow: bytesPerRow, height: page.height)
+            let block = try XL2HBJob.block(record, of: page)
             if record[.compressMode]?.intValue != 1 {
                 report("compress-mode", "a block's CompressMode is not 1", at: record.offset)
             }
@@ -237,11 +246,13 @@ private struct Scan {
                 report("gray-plane", "a grayscale job sends plane \(block.plane)", at: record.offset)
             }
             for row in block.rows {
-                let pixels = try XL2HBPlaneCodec.forPlane[block.plane].decode(row[...], bytesPerRow: bytesPerRow)
+                let pixels = try block.codec.decode(row[...], bytesPerRow: bytesPerRow)
                 if pixels.allSatisfy({ $0 == 0 }) { report("blank-row", "a row without ink is sent", at: record.offset) }
                 let edge = page.paper.width
-                let spill = pixels.indices.dropFirst(edge / 8).contains { index in
-                    pixels[index] & (index == edge / 8 ? 0xFF >> UInt8(edge % 8) : 0xFF) != 0
+                let bits = page.fine ? 4 : 1
+                let first = edge * bits / 8
+                let spill = pixels.indices.dropFirst(first).contains { index in
+                    pixels[index] & (index == first ? 0xFF >> UInt8(edge * bits % 8) : 0xFF) != 0
                 }
                 if spill { report("padding", "there is ink in the padding right of pixel \(edge)", at: record.offset) }
             }

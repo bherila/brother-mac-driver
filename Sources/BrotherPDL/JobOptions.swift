@@ -77,6 +77,8 @@ public struct JobOptions: Sendable, Equatable {
     public var media: MediaSize?
     public var mediaType: MediaType = .plain
     public var tonerSave = false
+    /// XL2HB's nine amounts of toner to a pixel, in place of a dot or none.
+    public var fine = false
     public var improveOutput: ImproveOutput = .off
     /// Pages with nothing on them are left out of the job.
     public var skipBlankPages = false
@@ -121,6 +123,7 @@ public struct JobOptions: Sendable, Equatable {
         }
         mediaType = choice("MediaType").flatMap(MediaType.init) ?? .plain
         tonerSave = choice("BRTonerSaveMode") == "ON"
+        fine = choice("BRResolution") == "Fine"
         improveOutput = choice("BRImproveOutput").flatMap(ImproveOutput.init) ?? .off
         skipBlankPages = choice("BRSkipBlank") == "ON"
         colorMatching = choice("BRColorMatching").flatMap(ColorMatching.init) ?? .normal

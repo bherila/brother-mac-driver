@@ -72,7 +72,7 @@ app → PDF → cgpdftoraster (macOS) → rastertobrother (this project) → USB
 | `CCUPS`, `CCUPSShim` | Module map for the `libcups` that ships with macOS, and C wrappers for its PPD API (which Swift cannot call directly). |
 
 Every setting is in the print dialog, under Printer Features or Printer Options: paper type, toner
-save, skipping blank pages and, for the XL2HB models, paper curl and toner fixing, colour matching,
+save, skipping blank pages and, for the XL2HB models, "Fine" quality, paper curl and toner fixing, colour matching,
 brightness, contrast, saturation and enhanced black. macOS builds that panel from the PPD; the driver
 has no dialog plug-in of its own.
 

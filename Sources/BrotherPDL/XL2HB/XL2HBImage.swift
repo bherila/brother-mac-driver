@@ -8,8 +8,8 @@
 /// then one block:
 ///
 /// ```
-/// u16 4                    always 4 in every block seen; BeginImage's CommentData repeats it
-/// u16 codec                XL2HBPlaneCodec.headerWord, 1034 or 532
+/// u16 method               4, or 12 in a "Fine" image; BeginImage's CommentData repeats it
+/// u16 codec                XL2HBPlaneCodec.headerWord, 1034 or 532; 0 in a "Fine" image
 /// u16 bytes per row
 /// u16 rows
 /// u32 block length         header to checksum inclusive
@@ -22,7 +22,6 @@
 /// All big-endian, although the stream around it declares `binaryLowByteFirst`.
 public enum XL2HBBlock {
     static let headerLength = 14
-    static let method = 4
 
     /// A block is closed once its framed rows reach this many bytes. Every split for size in the
     /// reference corpus happened at a total between 26988 and 26988 + one row; a controlled run
@@ -32,13 +31,13 @@ public enum XL2HBBlock {
 
     static func framedLength(_ row: [UInt8]) -> Int { 4 + (row.count + 3) & ~3 }
 
-    public static func encode(codec: XL2HBPlaneCodec, bytesPerRow: Int, rows: [[UInt8]]) -> [UInt8] {
+    public static func encode(codec: XL2HBRowFormat, bytesPerRow: Int, rows: [[UInt8]]) -> [UInt8] {
         var block: [UInt8] = []
         block.reserveCapacity(headerLength + rows.reduce(0) { $0 + framedLength($1) } + 3)
         func be16(_ value: Int) { block += [UInt8(value >> 8 & 0xFF), UInt8(value & 0xFF)] }
         let length = headerLength + rows.reduce(0) { $0 + framedLength($1) } + 3
-        be16(method)
-        be16(codec.headerWord)
+        be16(codec.method)
+        be16(codec.codecWord)
         be16(bytesPerRow)
         be16(rows.count)
         be16(length >> 16)
@@ -56,7 +55,7 @@ public enum XL2HBBlock {
     }
 
     public struct Decoded: Equatable, Sendable {
-        public var codec: XL2HBPlaneCodec
+        public var codec: XL2HBRowFormat
         public var bytesPerRow: Int
         /// Compressed rows, as sent.
         public var rows: [[UInt8]]
@@ -68,9 +67,8 @@ public enum XL2HBBlock {
             return Int(block[at]) << 8 | Int(block[at + 1])
         }
         guard block.count >= headerLength + 3 else { throw PCLXLError.truncated(offset: block.count) }
-        guard try be16(0) == method else { throw PCLXLError.malformed("XL2HB block method \(try be16(0)), not 4") }
-        guard let codec = XL2HBPlaneCodec(headerWord: try be16(2)) else {
-            throw PCLXLError.malformed("XL2HB block names unknown codec \(try be16(2))")
+        guard let codec = XL2HBRowFormat(method: try be16(0), codecWord: try be16(2)) else {
+            throw PCLXLError.malformed("XL2HB block names unknown method \(try be16(0)), codec \(try be16(2))")
         }
         let bytesPerRow = try be16(4)
         let rowCount = try be16(6)
@@ -98,7 +96,7 @@ public enum XL2HBBlock {
     }
 }
 
-/// Turns four 1-bit planes, fed one line at a time, into the `ReadImage` operators of a page.
+/// Turns four planes, fed one line at a time, into the `ReadImage` operators of a page.
 ///
 /// The order matches Brother's filter: lines top to bottom, and within a line planes 1, 2, 3, 0
 /// (C, M, Y, K under the reading in `docs/protocol-notes.md`). A plane's open block is sent when a
@@ -112,24 +110,26 @@ public struct XL2HBImageEncoder {
     public static let planeOrder = [1, 2, 3, 0]
 
     public let bytesPerRow: Int
+    private let formats: [XL2HBRowFormat]
     private let bottomUp: Bool
     private var line = 0
     private var open: [(start: Int, rows: [[UInt8]], framed: Int)?] = [nil, nil, nil, nil]
     /// Compressed rows waiting for the end of a bottom-up page, four planes to a line.
     private var held: [[UInt8]] = []
 
-    public init(bytesPerRow: Int, bottomUp: Bool = false) {
+    public init(bytesPerRow: Int, bottomUp: Bool = false, fine: Bool = false) {
         self.bytesPerRow = bytesPerRow
+        formats = (0..<4).map { .forPlane($0, fine: fine) }
         self.bottomUp = bottomUp
     }
 
-    /// `planes[n]` is plane n's row for this line, `bytesPerRow` bytes, 1 bit per pixel, MSB first.
+    /// `planes[n]` is plane n's row for this line, `bytesPerRow` bytes, laid out as its `XL2HBRowFormat` says.
     public mutating func writeLine(_ planes: [UnsafeRawBufferPointer], to sink: inout some ByteSink) throws {
         precondition(planes.count == 4 && planes.allSatisfy { $0.count == bytesPerRow })
         // An empty array stands for a row with no ink; a compressed row is never empty.
         var rows: [[UInt8]] = [[], [], [], []]
         for plane in 0..<4 where planes[plane].contains(where: { $0 != 0 }) {
-            XL2HBPlaneCodec.forPlane[plane].encode(row: planes[plane], into: &rows[plane])
+            formats[plane].encode(row: planes[plane], into: &rows[plane])
         }
         if bottomUp {
             held += rows
@@ -177,7 +177,7 @@ public struct XL2HBImageEncoder {
     private mutating func flush(_ plane: Int, to sink: inout some ByteSink) throws {
         guard let block = open[plane] else { return }
         open[plane] = nil
-        let data = XL2HBBlock.encode(codec: XL2HBPlaneCodec.forPlane[plane], bytesPerRow: bytesPerRow, rows: block.rows)
+        let data = XL2HBBlock.encode(codec: formats[plane], bytesPerRow: bytesPerRow, rows: block.rows)
         var writer = PCLXLWriter()
         writer.uint16(block.start, .startLine)
         writer.uint16(block.rows.count, .blockHeight)

@@ -9,6 +9,8 @@ public struct XL2HBComposer {
     public let firstLine: Int
 
     private let format: PixelFormat
+    private let fine: Bool
+    private let pixelsPerRow: Int
     private let separation: XL2HBSeparation
     /// Image columns that the raster covers.
     private let columns: Range<Int>
@@ -16,27 +18,30 @@ public struct XL2HBComposer {
     private let shift: Int
     /// Toner for each image column, one plane after another, in plane order K, C, M, Y.
     private var toner: [UInt8]
-    /// Each screen's 40 rows laid out over a whole line, so that the inner loop has no wrapping.
+    /// Each screen's 40 rows laid out over a whole line, so that the inner loop has no wrapping. Empty
+    /// for a fine page, which looks its amounts up in `XL2HBScreen.fineForPlane`.
     private let screens: [UInt8]
     /// The four planes of the current line, one after another.
     private var planes: [UInt8]
 
     /// `separation` is passed in because building it takes a moment and it holds for the whole job.
-    public init(geometry: PageGeometry, paper: XL2HBPaper, separation: XL2HBSeparation) {
+    public init(geometry: PageGeometry, paper: XL2HBPaper, separation: XL2HBSeparation, fine: Bool = false) {
         self.paper = paper
         self.separation = separation
         format = geometry.format
-        bytesPerRow = (paper.width + 31) / 32 * 4
+        self.fine = fine
+        pixelsPerRow = XL2HBPage.pixelsPerRow(paper.width, fine: fine)
+        bytesPerRow = pixelsPerRow / (fine ? 2 : 8)
         shift = XL2HBPaper.origin - geometry.origin.x
         firstLine = geometry.origin.y - XL2HBPaper.origin
         let lower = min(max(0, -shift), paper.width)
         columns = lower..<max(lower, min(paper.width, geometry.width - shift))
-        let width = bytesPerRow * 8
+        let width = pixelsPerRow
         toner = [UInt8](repeating: 0, count: width * 4)
         planes = [UInt8](repeating: 0, count: bytesPerRow * 4)
         var screens: [UInt8] = []
-        screens.reserveCapacity(width * XL2HBScreen.tile * 4)
-        for screen in XL2HBScreen.forPlane {
+        if !fine { screens.reserveCapacity(width * XL2HBScreen.tile * 4) }
+        for screen in fine ? [] : XL2HBScreen.forPlane {
             for y in 0..<XL2HBScreen.tile {
                 for x in 0..<width { screens.append(screen.thresholds[y * XL2HBScreen.tile + x % XL2HBScreen.tile]) }
             }
@@ -50,7 +55,18 @@ public struct XL2HBComposer {
         of row: UnsafeRawBufferPointer, line: Int, _ body: ([UnsafeRawBufferPointer]?) throws -> Result
     ) rethrows -> Result {
         guard fillToner(from: row) else { return try body(nil) }
-        let width = bytesPerRow * 8
+        if fine {
+            fillFinePlanes(line: line)
+        } else {
+            fillPlanes(line: line)
+        }
+        return try planes.withUnsafeBytes { bytes in
+            try body((0..<4).map { UnsafeRawBufferPointer(rebasing: bytes[$0 * bytesPerRow..<($0 + 1) * bytesPerRow]) })
+        }
+    }
+
+    private mutating func fillPlanes(line: Int) {
+        let width = pixelsPerRow
         let bytesPerRow = bytesPerRow
         // Bytes outside these have no raster over them and stay as they were made: blank.
         let covered = columns.lowerBound / 8..<(columns.upperBound + 7) / 8
@@ -72,14 +88,34 @@ public struct XL2HBComposer {
                 }
             }
         }
-        return try planes.withUnsafeBytes { bytes in
-            try body((0..<4).map { UnsafeRawBufferPointer(rebasing: bytes[$0 * bytesPerRow..<($0 + 1) * bytesPerRow]) })
+    }
+
+    private mutating func fillFinePlanes(line: Int) {
+        let width = pixelsPerRow
+        let bytesPerRow = bytesPerRow
+        let tile = XL2HBScreen.tile
+        let covered = columns.lowerBound / 2..<(columns.upperBound + 1) / 2
+        toner.withUnsafeBufferPointer { toner in
+            planes.withUnsafeMutableBufferPointer { planes in
+                for (plane, amounts) in XL2HBScreen.fineForPlane.enumerated() {
+                    amounts.withUnsafeBufferPointer { amounts in
+                        let ink = toner.baseAddress! + plane * width
+                        let row = amounts.baseAddress! + line % tile * tile * 256
+                        let out = planes.baseAddress! + plane * bytesPerRow
+                        for byte in covered {
+                            // Even, and so is the tile, so the pixel to its right is in the same one.
+                            let x = byte * 2, column = x % tile * 256
+                            out[byte] = row[column + Int(ink[x])] << 4 | row[column + 256 + Int(ink[x + 1])]
+                        }
+                    }
+                }
+            }
         }
     }
 
     /// Works out the toner for one raster row. False when the row is all paper.
     private mutating func fillToner(from row: UnsafeRawBufferPointer) -> Bool {
-        let width = bytesPerRow * 8
+        let width = pixelsPerRow
         let bytesPerPixel = format == .rgb8 ? 3 : 1
         let source = UnsafeRawBufferPointer(
             rebasing: row[(columns.lowerBound + shift) * bytesPerPixel..<(columns.upperBound + shift) * bytesPerPixel])

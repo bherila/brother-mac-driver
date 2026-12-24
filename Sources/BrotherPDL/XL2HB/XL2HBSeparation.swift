@@ -93,8 +93,8 @@ public struct XL2HBSeparation: Sendable {
     ///
     /// The steps are sized after what Brother's filter does with its settings of the same names: 20 of
     /// brightness moves a middle gray by about 60 levels (here 52 up or 64 down), and contrast
-    /// changes the slope there by a fiftieth a step. The curves are not Brother's: theirs shift and clip, these are bent so that
-    /// black stays black and paper stays paper at every setting.
+    /// changes the slope there by a fiftieth a step. The curves are not Brother's: theirs shift and clip,
+    /// these are bent so that black stays black and paper stays paper at every setting.
     private struct Adjustment {
         let gamma: Double
         let slope: Double

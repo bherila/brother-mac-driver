@@ -6,14 +6,15 @@ usage: scripts/xl2hb-corpus.py <output-dir>
 Each page is a synthetic PPM at the size Brother's driver feeds its filter for that paper (4900 x
 6400 for US Letter, from the package's `paperinfij2`), run through `scripts/xl2hb-reference.sh`,
 which verifies the pinned package and blanks JOBTIME. The first nine jobs vary the pixels at the
-filter's default settings; the rest keep one small mark and vary one setting each: every paper,
+filter's default settings; two of those pages come again at its "Fine" resolution. The rest keep one small mark and vary one setting each: every paper,
 every media type, the trays, both kinds of duplex, colour modes, toner save, several pages. The
 jobs land in <output-dir>; then, with the scratch package from AGENTS.md:
 
     XL2HB_REFERENCE_DIR=<output-dir> swift test --filter XL2HBReference
 
 decodes every job to its settings and its four planes, writes them again with BrotherPDL's XL2HB
-code and requires the bytes to come back identical. Brother's filter is 32-bit x86, so this runs on a
+code and requires the bytes to come back identical, or for a "Fine" job, whose rows this driver
+packs in its own way, the same settings and pixels. Brother's filter is 32-bit x86, so this runs on a
 Linux x86 host only and is not part of CI. Nothing it writes belongs in the repository.
 
 Why the page size matters: the filter does not scale its input. An earlier round of notes was
@@ -147,6 +148,8 @@ def settings():
     yield 'pages', three, ''
     yield 'long-edge', three, 'BRDuplex=DuplexNoTumble'
     yield 'short-edge', three, 'BRDuplex=DuplexTumble'
+    yield 'fine-gray', one, 'BRResolution=Fine BRMonoColor=Mono'
+    yield 'fine-long-edge-a4', marked(*papers['A4']) * 2, 'PageSize=A4 BRDuplex=DuplexNoTumble BRResolution=Fine'
     yield 'long-edge-gray-a4', marked(*papers['A4']) * 2, 'PageSize=A4 BRDuplex=DuplexNoTumble BRMonoColor=Mono'
 
 
@@ -171,6 +174,8 @@ def main():
 
     for name, pixels in pages():
         reference(name, ppm(WIDTH, HEIGHT, pixels))
+        if name in ('edges', 'mixed'):
+            reference('fine-' + name, ppm(WIDTH, HEIGHT, pixels), 'BRResolution=Fine')
     for name, data, options in settings():
         reference(name, data, options)
     return 0

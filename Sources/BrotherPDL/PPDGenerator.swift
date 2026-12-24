@@ -133,6 +133,10 @@ public enum PPDGenerator {
         out += "*UIConstraints: *MediaType Label *InputSlot Tray1"
         out += "*UIConstraints: *InputSlot Tray1 *MediaType Label"
         out += ""
+        // Not the Resolution option: the raster is 600 dpi either way.
+        pickOne(
+            &out, keyword: "BRResolution", title: "Print Quality", defaultChoice: "Normal",
+            choices: [("Normal", "Normal", ""), ("Fine", "Fine", "")])
         pickOne(
             &out, keyword: "BRImproveOutput", title: "Improve Print Output",
             defaultChoice: JobOptions.ImproveOutput.off.rawValue,

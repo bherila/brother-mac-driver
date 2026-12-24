@@ -139,7 +139,7 @@ import Testing
         let ppd = PPDGenerator.ppd(for: PrinterModel.named("MFC-9330CDW")!)
         let group = try #require(ppd.components(separatedBy: "*OpenGroup: Advanced/Advanced").last)
         #expect(ppd.components(separatedBy: "*OpenUI *MediaType/").count == 2 && group.contains("*OpenUI *MediaType/"))
-        for keyword in ["BRImproveOutput", "BRColorMatching", "BRBrightness", "BREnhanceBlack"] {
+        for keyword in ["BRResolution", "BRImproveOutput", "BRColorMatching", "BRBrightness", "BREnhanceBlack"] {
             #expect(!ppd.contains("*OpenUI *\(keyword)/"), "\(keyword)")
         }
     }

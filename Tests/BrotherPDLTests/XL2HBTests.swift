@@ -244,8 +244,8 @@ private func encode(_ row: [UInt8], _ codec: XL2HBPlaneCodec) -> [UInt8] {
             text == "\u{1B}%-12345X@PJL \n@PJL SET JOBTIME = \"0\"\n@PJL SET ECONOMODE=OFF\n@PJL SET RENDERMODE=GRAYSCALE\n"
                 + "@PJL SET COLORADAPT=OFF\n@PJL SET LESSPAPERCURL=OFF\n@PJL SET FIXINTENSITYUP=OFF\n"
                 + "@PJL SET APTMODE=OFF\n@PJL SET RESOLUTION=600\n@PJL ENTER LANGUAGE=XL2HB\n) BROTHER XL2HB;1;0\n")
-        #expect(XL2HBJob.imageComment(mono: true).prefix(3) == [0, 3, 0])
-        #expect(XL2HBJob.imageComment(mono: false).prefix(3) == [0, 3, 1])
+        #expect(XL2HBJob.imageComment(mono: true, fine: false).prefix(3) == [0, 3, 0])
+        #expect(XL2HBJob.imageComment(mono: false, fine: false).prefix(3) == [0, 3, 1])
     }
 
     @Test func aJobDecodesBackToItsPagesAndSettings() throws {
@@ -313,9 +313,28 @@ struct XL2HBReferenceTests {
     static let jobs = ((try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? [])
         .filter { $0.hasSuffix(".xl2hb") }.sorted()
 
+    /// Solid ink is the same page at either resolution, which ties what amount 8 means, and which pixel
+    /// a half byte is, to the 600 dpi format.
+    @Test func solidInkIsInTheSamePlaceAtBothResolutions() throws {
+        func page(_ name: String) throws -> XL2HBJob.PlanarPage {
+            let job = try #require(FileManager.default.contents(atPath: "\(Self.directory)/\(name).xl2hb"))
+            return try XL2HBJob.decode([UInt8](job)).pages[0]
+        }
+        let normal = try page("edges"), fine = try page("fine-edges")
+        for plane in 0..<4 {
+            for y in 0..<normal.page.height where normal.planes[plane][y].contains(where: { $0 != 0 }) {
+                let dots = fine.planes[plane][y].flatMap { [$0 >> 4, $0 & 15] }
+                let same = (0..<4900).allSatisfy { x in
+                    dots[x] == (normal.planes[plane][y][x / 8] & 0x80 >> UInt8(x % 8) != 0 ? 8 : 0)
+                }
+                #expect(same, "plane \(plane), line \(y)")
+            }
+        }
+    }
+
     @Test func theCorpusIsThere() {
         // What scripts/xl2hb-corpus.py writes. An empty directory must not pass for a clean run.
-        #expect(Self.jobs.count == 58, "\(Self.jobs.count) jobs in \(Self.directory)")
+        #expect(Self.jobs.count == 62, "\(Self.jobs.count) jobs in \(Self.directory)")
     }
 
     @Test(arguments: jobs)
@@ -324,8 +343,20 @@ struct XL2HBReferenceTests {
         let decoded = try XL2HBJob.decode(job)
         var sink = ByteBuffer()
         try XL2HBJob.write(decoded.pages, settings: decoded.settings, to: &sink)
-        let matched = sink.bytes == job
-        #expect(matched, "\(name): \(job.count) bytes from Brother, \(sink.bytes.count) written here")
+        if decoded.settings.fine {
+            // This driver packs the rows its own way, so the pixels are compared, and everything around them.
+            #expect(try XL2HBJob.decode(sink.bytes) == decoded, "\(name)")
+            func envelope(_ job: [UInt8]) throws -> [[PCLXLValue?]] {
+                try PCLXLReader.parse(job).operators.filter { $0.tag != PCLXLOperator.readImage.rawValue }
+                    .map { record in [.integer(Int(record.tag))] + record.attributes.map(\.value) }
+            }
+            #expect(try envelope(sink.bytes) == envelope(job), "\(name)")
+            #expect(try PCLXLReader.parse(sink.bytes).pjlHeader == PCLXLReader.parse(job).pjlHeader, "\(name)")
+            #expect(sink.bytes.count <= job.count * 104 / 100, "\(name): \(job.count), \(sink.bytes.count) here")
+        } else {
+            let matched = sink.bytes == job
+            #expect(matched, "\(name): \(job.count) bytes from Brother, \(sink.bytes.count) written here")
+        }
         // Coverage notes are allowed: the corpus has one paper this driver does not offer.
         let findings = XL2HBValidator.check(job: job)
         #expect(!findings.hasPolicyViolations, "\(name): \(findings)")

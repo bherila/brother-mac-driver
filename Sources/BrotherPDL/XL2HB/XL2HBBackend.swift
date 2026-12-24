@@ -38,6 +38,7 @@ public struct XL2HBBackend: PDLBackend {
         }
 
         var page = XL2HBPage(paper: .matching(options.media, sheet: geometry.sheetPoints))
+        page.fine = options.fine
         page.mediaType = options.mediaType.xl2hbName
         switch options.inputSlot {
         // Brother's filter takes labels from the manual slot whatever tray was asked for.
@@ -56,8 +57,8 @@ public struct XL2HBBackend: PDLBackend {
         }
         try sink.write(XL2HBJob.pageHeader(page, mono: options.colorMode == .mono))
 
-        let composer = XL2HBComposer(geometry: geometry, paper: page.paper, separation: separation)
-        image = XL2HBImageEncoder(bytesPerRow: page.bytesPerRow, bottomUp: page.bottomUp)
+        let composer = XL2HBComposer(geometry: geometry, paper: page.paper, separation: separation, fine: page.fine)
+        image = XL2HBImageEncoder(bytesPerRow: page.bytesPerRow, bottomUp: page.bottomUp, fine: page.fine)
         line = 0
         rasterRow = 0
         let height = page.height, declaredHeight = page.paper.declaredHeight

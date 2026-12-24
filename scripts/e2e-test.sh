@@ -51,6 +51,7 @@ cases=(
     "MFC-9130CW|xl2hb-gray|--gray yes|ColorModel=Gray BRTonerSaveMode=ON|RENDERMODE=GRAYSCALE|xl2hb"
     "HL-3140CW-series|xl2hb-output|--gray yes|BRImproveOutput=BRFixIntensity BRSkipBlank=ON|FIXINTENSITYUP=ON|xl2hb"
     "HL-3140CW-series|xl2hb-adjusted|--pages 1|BRColorMatching=Vivid BRBrightness=-10 BRContrast=15 BRSaturation=5 BREnhanceBlack=ON|UCRGCRFORIMAGE=ON|xl2hb"
+    "HL-3140CW-series|xl2hb-fine|--pages 2 --gray yes|BRResolution=Fine Duplex=DuplexNoTumble|APTMODE=ON4|xl2hb"
     "HL-2140-series|mono-media|--gray yes|MediaType=EnvThick BRSkipBlank=ON|@PJL SET MEDIATYPE = ENV-THICK|black1"
     "HL-2140-series|mono|--pages 2 --gray yes||@PJL SET PAPER = LETTER|black1"
     "HL-2140-series|mono-a4-tray|--size A4 --gray yes|PageSize=A4 InputSlot=Tray1 BRTonerSaveMode=ON|@PJL SET SOURCETRAY = T1|black1"

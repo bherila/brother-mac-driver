@@ -88,9 +88,9 @@ choices; and a page of halftoned gradients on every plane, colour blocks and iso
 nine jobs, about 13 MB, 77,384 compressed rows, all at default settings. Another 49 keep a small
 off-centre mark and change one setting each: all 24 papers in `paperinfij2`, all 12 media types, the
 trays, both kinds of duplex, colour forced, grayscale, toner save, the output improvements, enhanced
-black, three pages. This driver's code reads every one of the 58 to settings and planes and writes them again as **the same bytes as
-Brother's filter, whole job, byte for byte** (`XL2HBReferenceTests`, opt-in; how to run it is in the
-script).
+black, three pages. This driver's code reads every one of those 58 to settings and planes and writes
+them again as **the same bytes as Brother's filter, whole job, byte for byte** (`XL2HBReferenceTests`,
+opt-in; how to run it is in the script). Four more are at "Fine" resolution, described with it below.
 
 ### Observed
 
@@ -176,7 +176,7 @@ the third number is 0 instead of 1, and nothing else changes.
 | Enhance black | `UCRGCRFORIMAGE=ON`, and solid black gets 0.38 C, 0.33 M and 0.33 Y underneath; dark grays do not change |
 | Brightness, contrast, saturation, colour matching | nothing in the envelope, only the dots |
 | Skip blank pages | the page is left out; in a two-sided job the next one takes its side |
-| "Fine" resolution | `APTMODE=ON4`, 4 bits per pixel and a different block format; not looked into, not used here |
+| "Fine" resolution | `APTMODE=ON4`, `ColorDepth` 1 and rows of another kind: below |
 | Copies | `PageCopies` *and* the pages repeated; not used here, CUPS repeats pages itself |
 | Several pages | `BeginPage` to `EndPage` repeated inside one session. A blank page is an image with no blocks |
 
@@ -245,15 +245,55 @@ pixels get black toner only; elsewhere black replaces equal parts of the other t
 the pixel gets darker or closer to neutral. No spot gets more than 2.4 layers' worth. Toner save puts
 down three quarters of everything.
 
+**"Fine"** (`XL2HBLevelCodec`). Still 600 pixels to the inch, but each carries one of nine amounts of toner
+instead of a dot or none. Around the pixels little changes: `APTMODE=ON4`, `ColorDepth` 1, a width padded
+to 8 pixels instead of 32, and method 12 with codec 0 in every block and in `BeginImage`'s
+`CommentData`. Blocks are framed, ordered and closed at 26988 bytes as before. A row is read two pixels at
+a time and sent as one-byte tokens. *a* and *b* are amounts, `.` is paper, `#` solid, and each pair of
+characters one byte's worth of pixels:
+
+| token | pixels | token | pixels |
+|---|---|---|---|
+| `10`–`17` | 1 to 8 of `..` | `18`–`1F` | 1 to 8 of `##` |
+| `20`–`27`, `28`–`2F` | 1 or 2 of `..`, then *a*`#` | `30`–`37`, `38`–`3F` | 1 or 2 of `..`, then `.`*a* |
+| `40`–`47` | `.`*a* | `48`–`7F` | *ab*, *a* not solid |
+| `80`–`9F` | 1 to 4 of `##`, then *a*`.` | `A0`–`BF` | 0 to 3 of `..`, then *a*`.` |
+| `C0`–`DF` | 0 to 3 of `##`, then `#`*a* | `E0`–`FF` | 1 to 4 of `##`, then *a*`#` |
+
+The low three bits are the amount: 3, 1, 5, 0, 4, 2, 6, 7 from lightest to solid. In the last three rows
+that follow solid (`80`, `C0`, `E0`) 0 is paper and the codes are one higher. Six smaller values repeat
+tokens. A count follows, continued while it is 255, then the groups; the fixed tokens of a group are sent
+once, the free ones for each:
+
+| | `03` | `07` | `0F` | `09` | `0B` | `0D` |
+|---|---|---|---|---|---|---|
+| fixed + free tokens | 1 + 0 | 2 + 0 | 3 + 0 | 1 + 1 | 1 + 2 | 2 + 1 |
+| groups for a count of 0 | 6 | 5 | 3 | 4 | 4 | 3 |
+
+How this was established: the filter was given 1500 rows of paper, solid and gray runs, then the same
+pixels split over 16 pages so that none had a neighbour. Those showed what each pixel is on its own, and
+the first page decoded with the tables above to exactly that, on every row. Every token occurs in it but
+`A7`, which would say the same as `C0`. When Brother's filter chooses a repeat was not worked out;
+this driver takes the repeats that make the row shortest, so its fine jobs are not byte-identical. (`03`
+is left alone below 12 groups, the fewest seen from Brother.) Written again by this driver, four reference
+jobs (two full pages, grayscale, long-edge A4) decode to the same pixels in the same envelope: the page of
+gradients in 1.35 MB where Brother's took 1.93, the three small ones within 3% either way. Solid ink lands
+on the same pixels as in the 600 dpi job.
+
+The order of the amounts is the one a pixel of Brother's screens goes through as a gray darkens. That they
+are equal steps is an assumption. In a page of flat grays, about 96 in 100 part pixels had a solid one to
+their right, so a part is presumably printed against the right edge.
+
 **Adjustments.** Brightness, contrast and saturation run from -20 to 20 and act on the RGB values. Their
 size follows Brother's, measured on flat patches: 20 of brightness moves a middle gray about 60 levels
 there, and a step of contrast changes the slope by about a fiftieth. The curves are this driver's own
 and leave black and paper where they are; Brother's shift and clip. "Vivid" and "None" are this
 driver's reading of the words: 1.3 times the saturation, and no model of ink or paper at all.
 
-**Screens** (`XL2HBScreen`). Clustered dots at 106 lines per inch and 45° for K, 95 at 18.4° and 71.6°
-for C and M, 120 at 0° for Y. All repeat every 40 pixels: that is how far back the copy token reaches
-on all four planes, so an even tint costs a few bytes a line.
+**Screens** (`XL2HBScreen`). Clustered dots at 106 lines per inch and 45° for K, 95 at
+18.4° and 71.6° for C and M, 120 at 0° for Y. All repeat every 40 pixels: that is how far back the copy
+token reaches on all four planes, so an even tint costs a few bytes a line. "Fine" uses the same dots and
+grades their left edges.
 
 For a sense of where this stands, the share of dots printed for a gray, in a grayscale job:
 
