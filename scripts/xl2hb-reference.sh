@@ -60,7 +60,7 @@ setup() {
     dpkg-deb -x "$cache/$package" "$work"
     mkdir -p "$(dirname "$root")"
     rm -rf "$root"
-    cp -r "$work/opt/brother/Printers/$model" "$(dirname "$root")/"
+    cp -R "$work/opt/brother/Printers/$model" "$(dirname "$root")/"
     echo "installed the reference under $root" >&2
 }
 
