@@ -32,7 +32,10 @@ for your model followed by **brother-mac-driver**.
 - **Build only** — run `make build` or just `make`. You can also run `sudo make install` directly.
   It builds as the user who invoked sudo.
 - **Preview** — `make install DRY_RUN=1` builds and lists the files it would install.
-- **Update** — from the same folder run `git pull --ff-only && make install`.
+- **Update** — from the same folder run `make update`. It looks up the latest release on GitHub, builds
+  it from source and installs it if it is newer than what you have. It leaves your checkout and your
+  print queues alone. `make update DRY_RUN=1` lists the files without installing them. For changes that
+  are not in a release yet, run `git pull --ff-only && make install`.
 - **Remove** — run `make uninstall`, then remove any remaining printer queues in Printers & Scanners.
 
 If Swift reports an invalid manifest or does not recognise `.v26`, check that your command line

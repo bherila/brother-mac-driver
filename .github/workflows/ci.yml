@@ -55,6 +55,10 @@ jobs:
       - name: Capture listener tests
         run: scripts/capture-listener-test.py
 
+      # make update against local repositories and a fake installer: no network, nothing installed.
+      - name: Update tests
+        run: scripts/update-test.py
+
       # PDF -> the system's rasteriser driven by our PPD -> our filter -> decode -> pixel compare.
       - name: End-to-end through the system filter chain
         run: scripts/e2e-test.sh
@@ -114,6 +118,22 @@ jobs:
           # the PPDs or rejects them. cupsd rebuilds that index when the directory changes, which
           # is not instant, so give it a few seconds before believing the answer.
           scripts/wait-for-driver.sh present
+
+      # make update trusts an install only when every PPD its pxltool generates is there. The unit
+      # tests use a stand-in; this is the real tool, and one real PPD taken away and put back.
+      - name: The updater can tell a complete install from a partial one
+        run: |
+          complete() {
+            python3 -B -c 'import sys; sys.path.insert(0, "scripts"); import update
+          sys.exit(0 if update.is_complete(update.PPD_DIRECTORY, update.DRIVER_DIRECTORY) else 3)'
+          }
+          ppd=/Library/Printers/PPDs/Contents/Resources/Brother-MFC-9330CDW.ppd.gz
+          complete
+          sudo mv "$ppd" "$RUNNER_TEMP/taken-away.gz"
+          status=0; complete || status=$?
+          sudo mv "$RUNNER_TEMP/taken-away.gz" "$ppd"
+          test "$status" -eq 3
+          complete
 
       # The PPD under test is the one the installer put in /Library/Printers, selected by the model
       # name cupsd indexed — so a package that ships a stale or unreadable PPD fails here.
