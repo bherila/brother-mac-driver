@@ -388,9 +388,11 @@ arrives from the macOS rasteriser as 4967 × 6400 pixels at 600 dpi.
 
 **HL-2140 USB observation.** A physical printer reported `MDL:HL-2140 series` and `CMD:PJL,HBP`
 to `pxltool usb-probe`. The macOS print queue selected the mono filter. A single 600 dpi Letter
-calibration page on plain paper printed through that queue and looked correct on visual inspection.
-The margins have not been measured. This print did not exercise raw USB sends, toner saving,
-manual feed, multi-page printing or cancellation.
+calibration page on plain paper printed through that queue. On visual inspection the frame was there
+on all four edges and the grey ramp had some streaks, whose cause is not known
+([#11](https://github.com/bherila/brother-mac-driver/issues/11)). The margins have not been measured.
+This print did not exercise raw USB sends, toner saving, manual feed, multi-page printing or
+cancellation.
 
 ## Page geometry
 
