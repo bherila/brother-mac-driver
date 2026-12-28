@@ -23,8 +23,9 @@ import update as updater
 INSTALLER = r"""#!/bin/bash
 set -eu
 version="$(cat version)"
-[[ -z "${BUILD_DIR:-}" && "$version" != broken ]]
-[[ -n "${DRY_RUN:-}" ]] && exit 0
+# Spelled out: in macOS's bash 3.2 a failed [[ ]] on its own does not stop a script under set -e.
+if [[ -n "${BUILD_DIR:-}" || "$version" == broken ]]; then exit 1; fi
+if [[ -n "${DRY_RUN:-}" ]]; then exit 0; fi
 mkdir -p "$DRIVER/filter" "$DRIVER/bin"
 printf '#!/bin/sh\n' >"$DRIVER/filter/rastertobrother"
 cat >"$DRIVER/bin/pxltool" <<EOF
