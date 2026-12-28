@@ -1,11 +1,17 @@
-# First session with the HL-2140
+# HL-2140 hardware checklist
 
-Allow about an hour with a Brother HL-2140 on USB. A [first calibration page](protocol-notes.md#brothers-host-based-mono-format-hl-2140-family)
-printed through a macOS queue. The full session below covers
-[#11](https://github.com/bherila/brother-mac-driver/issues/11) (first page) and
-[#12](https://github.com/bherila/brother-mac-driver/issues/12) (the raw USB tools). What it shows
-also decides [#16](https://github.com/bherila/brother-mac-driver/issues/16) (first release),
-[#18](https://github.com/bherila/brother-mac-driver/issues/18) (media type) and
+[v0.1](https://github.com/bherila/brother-mac-driver/releases/tag/v0.1) shipped after one
+[600 dpi Letter calibration page](protocol-notes.md#brothers-host-based-mono-format-hl-2140-family)
+printed through a macOS USB queue. All four frame edges were visible. The grey ramp had streaks
+of unknown origin. Exact margins, fine detail and the remaining checks are still open.
+
+**Already have that sheet?** You can check the four margins, type and grey steps in
+[step 5](#5-measure-sheet-20) without printing again. Record these as queue observations.
+Sheet 20 is the separate raw USB comparison and still needs its own measurements.
+
+Allow about an hour with the printer for the full checklist. Report hardware results in
+[#11](https://github.com/bherila/brother-mac-driver/issues/11) and raw USB results in
+[#12](https://github.com/bherila/brother-mac-driver/issues/12). These also inform
 [#20](https://github.com/bherila/brother-mac-driver/issues/20) (more mono models).
 
 Work from the top. Each step says what it decides. Write the results in the table at the end, and
@@ -23,9 +29,12 @@ as it is written down.
 
 ## 0. Get the kit
 
-Either of these:
+Choose one source and record the version or revision you tested.
 
-- **Download it.** On GitHub, open Actions → CI → the latest green run on `main` → Artifacts →
+- **Released kit.** Download `visit-kit.zip` and `SHA256SUMS` from
+  [v0.1](https://github.com/bherila/brother-mac-driver/releases/tag/v0.1).
+  Compare `shasum -a 256 visit-kit.zip` with the listed digest before unzipping.
+- **Development kit.** On GitHub, open Actions → CI → the latest green run on `main` → Artifacts →
   `visit-kit`. Unzip it.
 - **Build it.** In a checkout, run `scripts/make-visit-kit.sh` (needs Xcode 26). It writes
   `build/visit-kit/`.
@@ -176,12 +185,11 @@ Margins on sheet 20 (mm), expected top 5.6, others 2.8: top ____ bottom ____ lef
 
 This section is for whoever picks up the results.
 
-- **All of 4 and 6 correct.** Set `verified: true` for the HL-2140 in `PrinterModel.swift`, update
-  the README's model table, and close #11. That unblocks #16.
+- **All of 4, 5 and 6 correct.** Set `verified: true` for the HL-2140 in `PrinterModel.swift`, update
+  the README's model table, and close #11 after recording the results.
 - **Margins off.** Correct `margins` for the HL-2140 in `PrinterModel.swift`. The PPD and the
   calibration frame both follow from that one value.
 - **`MDL:` differs.** Change the model's `name`, which the PPD's `1284DeviceID` is built from.
 - **PJL spellings.** Whatever `INFO VARIABLES` shows goes into `docs/protocol-notes.md`, with where
-  it came from. The Media Type option sends brlaser's `MEDIATYPE` values: compare them with what it lists
-  (#18).
+  it came from. The Media Type option sends brlaser's `MEDIATYPE` values: compare them with what it lists.
 - **`usb-send` and `usb-probe`.** Tick off each item in #12 that this session exercised.
