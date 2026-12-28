@@ -36,6 +36,9 @@ jobs:
             test ! -e /Library/Printers/BrotherOSS
           done
 
+      - name: Check sudo installer options
+        run: scripts/as-user-test.sh
+
       - name: Test
         run: make test
 
