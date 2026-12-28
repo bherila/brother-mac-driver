@@ -141,7 +141,8 @@ The [source installation](#install-from-github) above needs no downloaded packag
 Set `driverVersion` in `Sources/BrotherPDL/PPDGenerator.swift`, merge, then push a tag `v<version>`.
 The release workflow refuses a tag that disagrees with that version, runs the tests and the
 end-to-end check, and opens a **draft** release with the unsigned package and the visit kit
-attached. To ship a signed package instead, build it locally with `scripts/make-pkg.sh` and the
+attached. It downloads the assets, compares them with the build and checks a temporary queue
+using the downloaded installer on the hosted runner. To ship a signed package instead, build it locally with `scripts/make-pkg.sh` and the
 signing variables, and swap it into the draft before publishing.
 
 ## Licence
