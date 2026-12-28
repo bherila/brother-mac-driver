@@ -111,6 +111,23 @@ jobs:
           test -O .build/release/rastertobrother
           test -z "$(find .build -user root -print -quit)"
 
+      - name: TEMPORARY real make update against GitHub
+        run: |
+          ppd=/Library/Printers/PPDs/Contents/Resources/Brother-HL-2140-series.ppd.gz
+          make update | tee "$RUNNER_TEMP/current.log"
+          grep -q 'Already up to date: v0.1' "$RUNNER_TEMP/current.log"
+          gzip -dc "$ppd" | sed 's/^\*FileVersion: .*/*FileVersion: "0.0"/' | gzip -c >"$RUNNER_TEMP/old.gz"
+          sudo cp "$RUNNER_TEMP/old.gz" "$ppd"
+          make update DRY_RUN=1 | tail -5
+          gzip -dc "$ppd" | grep FileVersion
+          make update
+          gzip -dc "$ppd" | grep -x '\*FileVersion: "0.1"'
+          sudo cp "$RUNNER_TEMP/old.gz" "$ppd"
+          sudo make update
+          gzip -dc "$ppd" | grep -x '\*FileVersion: "0.1"'
+          git status --porcelain; git worktree list
+          test "$(git worktree list | wc -l)" -eq 1
+
       - name: The print system offers this driver
         run: |
           ls -l /Library/Printers/BrotherOSS/filter/rastertobrother
