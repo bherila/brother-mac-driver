@@ -128,6 +128,9 @@ jobs:
           done
 
       # These use the generated PPD, which is the path a developer takes before installing.
+      - name: Check diagnostics and capture one calibration page
+        run: CALIBRATION=1 MODEL=HL-2140-series PPD_SOURCE=installed scripts/test-queue.sh
+
       - name: Print with the options the print dialog can set
         run: |
           MODEL=MFC-9330CDW scripts/test-queue.sh -o BRCompression=DeltaRow -o ColorModel=Gray
