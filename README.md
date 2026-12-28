@@ -77,6 +77,94 @@ Other Brother colour lasers that accept PCL XL (PCL 6) — the probe says so —
 Other colour models that only accept Brother's host-based XL2HB language may turn out to take what
 the three above do; the probe says when a printer reports it.
 
+## Print issues?
+
+If a page comes out wrong, or not at all, please [open an issue](https://github.com/bherila/brother-mac-driver/issues/new).
+These printers cannot be tested automatically, so a good report is often the only way to find and
+fix a problem. You may be asked to print another page to check a fix.
+
+**1. Rule out the printer.** Print its built-in test page (the printer's manual says how).
+White lines, smudges or faint patches that show up there too usually come from the drum, toner or
+fuser. No driver can fix those.
+
+**2. Update and check the setup.** From the checkout:
+
+```sh
+git pull --ff-only && make install
+make doctor
+```
+
+If you installed the package instead, check for a newer [release](https://github.com/bherila/brother-mac-driver/releases).
+
+**3. Print a calibration page.** Load plain paper. For the HL-2140, run `make test-print`.
+It sends one US Letter page. For a colour model, for another paper size or without a checkout,
+make the page yourself:
+
+```sh
+/Library/Printers/BrotherOSS/bin/pxltool testpdf --out ~/Desktop/calibration.pdf --model HL-2140
+```
+
+Use your own model's name from [the table above](#is-my-printer-supported), and add `--size A4` for A4.
+Open the file in Preview and print it at 100% scale.
+
+**4. Photograph the sheet.** Lay it flat in even light and take one picture of the whole page, edges
+included, and one close-up of the problem. Attach them as JPEG or PNG. Photos can record where they
+were taken, so remove the location first.
+
+**5. Collect the logs.** From the checkout, or from the unzipped `visit-kit.zip` of a release with
+`bash collect-logs.sh`:
+
+```sh
+scripts/collect-logs.sh
+```
+
+This makes a folder on your Desktop and changes nothing else. Use an administrator account, because
+others may not be able to read the print log. If the page never printed or the job stopped with an
+error, turn on detailed logging first:
+
+```sh
+cupsctl --debug-logging
+```
+
+Print the page again and collect the logs again. Then turn it back off:
+
+```sh
+cupsctl --no-debug-logging
+```
+
+> **Look through the folder before you post it.** Issues are public. Serial numbers are blanked, but
+> the files can still contain your account name, document names and network addresses. Remove
+> anything you don't want to share, then compress the folder and attach the zip.
+
+**6. Open the issue.** [Search the existing ones](https://github.com/bherila/brother-mac-driver/issues?q=is%3Aissue)
+first. If yours is new, report one problem per issue and give it a title that says what is wrong,
+such as "HL-2140: bottom of the page cut off on A4". Copy this into it:
+
+```markdown
+**Printer model:**
+**Connection:** USB / network
+**macOS version:**
+**Driver version:** release number, or the output of `git rev-parse --short HEAD`
+**App I printed from:**
+**Paper size and type:**
+**Print settings I changed:**
+
+**What I expected:**
+**What came out instead:**
+**Does it happen every time?**
+**Does the calibration page show it?**
+**Does the printer's own test page show it?**
+**Does it print correctly from another computer or driver?**
+
+Attached: photo of the whole sheet, close-up, log folder (zipped)
+```
+
+If the problem only happens with one document, attach a PDF that shows it, as long as it holds
+nothing private. A one-page example is best.
+
+**Printer not in the table?** Open an issue with its model name and the output of
+[`pxltool usb-probe`](#is-my-printer-supported), which leaves out the serial number.
+
 ## How it works
 
 The driver is a classic CUPS driver: a PPD file per model plus one raster filter.
