@@ -55,6 +55,10 @@ jobs:
       - name: Capture listener tests
         run: scripts/capture-listener-test.py
 
+      # make update against local repositories and a fake installer: no network, nothing installed.
+      - name: Update tests
+        run: scripts/update-test.py
+
       # PDF -> the system's rasteriser driven by our PPD -> our filter -> decode -> pixel compare.
       - name: End-to-end through the system filter chain
         run: scripts/e2e-test.sh

@@ -46,6 +46,7 @@ scripts/make-visit-kit.sh  # builds the installer, the ready-made jobs, and chec
 scripts/test-queue.sh      # after installing: print through the real print system into a listener
 scripts/ppd-identity-test.sh  # the queue test's PPD identity check, against fake PPDs; runs anywhere
 scripts/capture-listener-test.py  # the queue test's fake printer; runs anywhere
+scripts/update-test.py     # make update, against local repositories; runs anywhere
 scripts/filter-failure-test.py <rastertobrother>  # cancelled and broken jobs; part of e2e-test.sh
 ```
 
@@ -182,3 +183,5 @@ repository and have had one pass of local review only; a second pair of eyes on 
 
 Set `driverVersion` in `Sources/BrotherPDL/PPDGenerator.swift`, merge, then push a tag `v<version>`.
 The release workflow refuses a tag that disagrees with that version and opens a draft release.
+`make update` offers a release once the draft is published. It takes only a tag that is on `main`,
+in the form `v1.2` or `v1.2.3`.
