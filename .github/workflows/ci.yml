@@ -25,10 +25,19 @@ jobs:
           swift --version
 
       - name: Build (release)
-        run: swift build -c release
+        run: make build
+
+      - name: Check that both dry runs stage the driver without installing it
+        run: |
+          for prefix in '' sudo; do
+            $prefix make install DRY_RUN=1 | tee "$RUNNER_TEMP/staging.log"
+            grep -q '^DRY_RUN:' "$RUNNER_TEMP/staging.log"
+            grep -q '/Brother-HL-2140-series.ppd.gz' "$RUNNER_TEMP/staging.log"
+            test ! -e /Library/Printers/BrotherOSS
+          done
 
       - name: Test
-        run: swift test
+        run: make test
 
       - name: Shellcheck
         run: |
@@ -88,11 +97,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Build (release)
-        run: swift build -c release
-
-      - name: Install
-        run: scripts/install.sh
+      - name: Install from a clean checkout with sudo
+        run: |
+          sudo make install
+          test -O .build/release/pxltool
+          test -O .build/release/rastertobrother
+          test -z "$(find .build -user root -print -quit)"
 
       - name: The print system offers this driver
         run: |
@@ -137,7 +147,7 @@ jobs:
               exit 1
             fi
           done
-          scripts/uninstall.sh
+          make uninstall
           for path in "${paths[@]}"; do
             if [[ -e "$path" ]]; then
               echo "uninstall left $path behind" >&2
