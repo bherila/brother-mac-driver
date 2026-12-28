@@ -6,9 +6,8 @@ An open-source, native macOS printer driver for Brother laser printers that Brot
 
 Written in Swift. Targets Apple Silicon Macs running macOS 26 or later.
 
-> **Status: early development.** The whole software path works and is verified without hardware —
-> a PDF goes through the macOS rasteriser and this driver, and the PCL XL that comes out decodes
-> back to exactly the pixels that went in. **Nothing has been tested on a real printer yet.**
+> **Early development.** A Brother HL-2140 printed a 600 dpi Letter calibration page
+> over USB through the macOS print queue. The colour models still need hardware tests.
 
 ## Install from GitHub
 
@@ -58,7 +57,7 @@ can drive it. Serial numbers are left out of the output, so it is safe to paste 
 | MFC-9330CDW | PCL XL | untested on hardware |
 | MFC-9340CDW, HL-3170CDW | PCL XL | untested on hardware; added because Brother lists the same PCL 6 emulation |
 | HL-3140CW, HL-3150CDW, MFC-9130CW | XL2HB (Brother host-based colour) | untested on hardware, and the colours are uncalibrated |
-| HL-2140 series | Brother host-based mono | untested on hardware |
+| HL-2140 series | Brother host-based mono | USB calibration page printed. [Further tests](docs/hl2140-session.md) pending. |
 
 Other Brother colour lasers that accept PCL XL (PCL 6) — the probe says so — should be easy to add.
 Other colour models that only accept Brother's host-based XL2HB language may turn out to take what

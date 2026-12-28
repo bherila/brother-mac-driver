@@ -5,9 +5,9 @@ how to use it; this says how the work is done.
 
 ## The one thing to keep straight
 
-**No page has ever come out of a real printer from this driver.** Everything is verified in
-software: a PDF goes through the macOS rasteriser and this driver, and the output decodes back to
-exactly the pixels that went in. That is a strong check and it is not the same as printing.
+**The HL-2140 printed one calibration page through a macOS queue.** The remaining hardware
+checks are in [docs/hl2140-session.md](docs/hl2140-session.md). A software round trip checks
+that the output decodes back to the input pixels. It cannot establish what a printer accepts.
 
 So: never write, in a commit message, a comment, the README or an issue, that something "works",
 "is confirmed" or "is verified" on hardware. Say what was actually checked and how. Facts about

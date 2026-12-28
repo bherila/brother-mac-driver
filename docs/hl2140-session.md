@@ -1,7 +1,7 @@
 # First session with the HL-2140
 
-One sitting with a Brother HL-2140 on USB, about an hour. Nothing from this driver has reached a
-printer yet, so this session is the first evidence of any kind from hardware. It answers
+Allow about an hour with a Brother HL-2140 on USB. A [first calibration page](protocol-notes.md#brothers-host-based-mono-format-hl-2140-family)
+printed through a macOS queue. The full session below covers
 [#11](https://github.com/bherila/brother-mac-driver/issues/11) (first page) and
 [#12](https://github.com/bherila/brother-mac-driver/issues/12) (the raw USB tools). What it shows
 also decides [#16](https://github.com/bherila/brother-mac-driver/issues/16) (first release),

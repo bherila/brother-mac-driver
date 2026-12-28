@@ -386,8 +386,11 @@ never depends on the one before it.
 are 8 pt left, right and bottom and 16 pt top, and this driver uses the same; US Letter therefore
 arrives from the macOS rasteriser as 4967 × 6400 pixels at 600 dpi.
 
-**Unconfirmed on hardware with this driver:** everything. brlaser's users have run this format on
-the HL-2140 for years, but this port has only been checked by decoding its own output.
+**HL-2140 USB observation.** A physical printer reported `MDL:HL-2140 series` and `CMD:PJL,HBP`
+to `pxltool usb-probe`. The macOS print queue selected the mono filter. A single 600 dpi Letter
+calibration page on plain paper printed through that queue and looked correct on visual inspection.
+The margins have not been measured. This print did not exercise raw USB sends, toner saving,
+manual feed, multi-page printing or cancellation.
 
 ## Page geometry
 
