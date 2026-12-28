@@ -10,6 +10,36 @@ Written in Swift. Targets Apple Silicon Macs running macOS 26 or later.
 > a PDF goes through the macOS rasteriser and this driver, and the PCL XL that comes out decodes
 > back to exactly the pixels that went in. **Nothing has been tested on a real printer yet.**
 
+## Install from GitHub
+
+You need an Apple Silicon Mac running macOS 26 or later, Swift 6.2 or later and an administrator
+account. You can build locally without an Apple Developer account or signing certificate.
+
+If you don't have the developer tools, run `xcode-select --install` in Terminal and wait for the
+installation to finish. Then run these commands in Terminal:
+
+```sh
+git clone https://github.com/bherila/brother-mac-driver.git
+cd brother-mac-driver
+make install
+```
+
+`make install` builds the driver, then asks for administrator access to copy it into
+`/Library/Printers`. It only installs the driver files. Connect the printer and allow the USB
+accessory if prompted. If the printer does not appear in **System Settings → Printers & Scanners**,
+choose **Add Printer**, select your printer and check **Use**. Under **Select Software…**, look
+for your model followed by **brother-mac-driver**.
+
+- **Build only** — run `make build` or just `make`. You can also run `sudo make install` directly.
+  It builds as the user who invoked sudo.
+- **Preview** — `make install DRY_RUN=1` builds and lists the files it would install.
+- **Update** — from the same folder run `git pull --ff-only && make install`.
+- **Remove** — run `make uninstall`, then remove any remaining printer queues in Printers & Scanners.
+
+If Swift reports an invalid manifest or does not recognise `.v26`, check that your command line
+tools are up to date. With Xcode 26 or later installed in Applications, you can select it for
+just this build with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer make install`.
+
 ## Is my printer supported?
 
 Plug the printer in over USB and run:
@@ -33,28 +63,6 @@ can drive it. Serial numbers are left out of the output, so it is safe to paste 
 Other Brother colour lasers that accept PCL XL (PCL 6) — the probe says so — should be easy to add.
 Other colour models that only accept Brother's host-based XL2HB language may turn out to take what
 the three above do; the probe says when a printer reports it.
-
-## Installing
-
-From a checkout (builds, then asks for your password to copy into `/Library/Printers`):
-
-```sh
-scripts/install.sh
-```
-
-Or build an installer package with `scripts/make-pkg.sh`; CI attaches an unsigned one to every run
-as the `brother-mac-driver-pkg` artifact. The package is not signed with an Apple Developer ID. If
-macOS refuses it (it will if the file was downloaded at any point, even when it was copied on
-afterwards), allow it once under System Settings →
-Privacy & Security → "Open Anyway", or install it with
-`sudo installer -pkg brother-mac-driver-*.pkg -target /`. Anyone with a Developer ID can produce a
-signed, notarized package: `scripts/make-pkg.sh` takes `CODESIGN_IDENTITY`, `INSTALLER_IDENTITY`
-and `NOTARY_PROFILE`.
-
-Then add the printer in System Settings → Printers & Scanners. A supported model picks this driver
-by itself; otherwise choose "Brother <model>, brother-mac-driver" under "Select Software…".
-
-`scripts/uninstall.sh` removes everything the installer added.
 
 ## How it works
 
@@ -85,8 +93,8 @@ is known about the printers' languages and what still needs confirming on hardwa
 ## Building and testing
 
 ```sh
-swift build -c release
-swift test
+make build
+make test
 scripts/e2e-test.sh     # PDF → macOS rasteriser → filter → decode → pixel compare, plus cupstestppd
 scripts/test-queue.sh   # after installing: print through the real print system into a fake printer
 ```
@@ -108,10 +116,14 @@ sheet. Pixel comparison cannot see any of that, and on a printer it comes back a
 `PCL XL error … Operator: …` and a sheet that never prints. Every job the end-to-end test and the
 visit kit produce is checked this way.
 
-Requires Xcode 26 or later. [AGENTS.md](AGENTS.md) has the conventions, what each check covers,
+CI uses Xcode 26. [AGENTS.md](AGENTS.md) has the conventions, what each check covers,
 and how to run the unit tests on a machine without macOS.
 
 ## Releasing
+
+`scripts/make-pkg.sh` builds a local installer. CI also uploads an unsigned
+`brother-mac-driver-pkg` artifact. macOS may block downloaded unsigned installers.
+The [source installation](#install-from-github) above needs no downloaded package.
 
 Set `driverVersion` in `Sources/BrotherPDL/PPDGenerator.swift`, merge, then push a tag `v<version>`.
 The release workflow refuses a tag that disagrees with that version, runs the tests and the
