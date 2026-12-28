@@ -11,6 +11,7 @@
 #     uses a freshly generated PPD, which is what a developer wants before installing anything.
 #   PPD_IDENTITY=best-effort tolerates a queue PPD this user cannot read (see ppd-identity.sh);
 #     the default fails the run instead.
+#   CALIBRATION=1 exercises make doctor and make test-print on the listener.
 #   Extra arguments are passed straight through to `lp`, so specific PPD options
 #   (e.g. -o BRCompression=DeltaRow) can be exercised.
 set -euo pipefail
@@ -146,9 +147,16 @@ queue_created=1
 # through for a local run without the rights to read it, and CI sets it to strict.
 "$repo_root/scripts/ppd-identity.sh" "$ppd" "/etc/cups/ppd/$queue.ppd"
 
-"$pxltool" testpdf --out "$work/test.pdf" --pages 2
-
-lp -d "$queue" "$@" "$work/test.pdf"
+expected_pages=2
+if [[ "${CALIBRATION:-}" == 1 ]]; then
+    expected_pages=1
+    "$repo_root/scripts/printer-test.sh" "$queue"
+    make -C "$repo_root" doctor QUEUE="$queue"
+    make -C "$repo_root" test-print QUEUE="$queue"
+else
+    "$pxltool" testpdf --out "$work/test.pdf" --pages 2
+    lp -d "$queue" "$@" "$work/test.pdf"
+fi
 
 echo "waiting for the job to finish (up to ${timeout_seconds}s)..."
 elapsed=0
@@ -201,11 +209,9 @@ else
     echo
 fi
 
-# The test PDF has two pages. Two is already even, so duplex padding adds nothing, and anything
-# other than two means the print system lost or multiplied a page. (A run that asks for printer
-# copies would legitimately send more; this script does not.)
-if [[ "$pages" -ne 2 ]]; then
-    echo "the captured job has $pages page(s); the job sent had 2" >&2
+# Both paths request one copy. Catch lost or multiplied pages at the backend.
+if [[ "$pages" -ne "$expected_pages" ]]; then
+    echo "the captured job has $pages page(s), expected $expected_pages" >&2
     exit 1
 fi
 echo "queue test passed: $pages page(s) through $queue"

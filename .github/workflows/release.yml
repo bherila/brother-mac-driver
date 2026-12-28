@@ -50,6 +50,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" build/brother-mac-driver-*.pkg build/visit-kit.zip \
+          gh release create "$GITHUB_REF_NAME" "build/brother-mac-driver-${GITHUB_REF_NAME#v}.pkg" build/visit-kit.zip \
             --draft --generate-notes --title "brother-mac-driver ${GITHUB_REF_NAME#v}" \
-            --notes "Unsigned installer package: macOS will refuse it once; allow it under System Settings → Privacy & Security → Open Anyway. Apple Silicon, macOS 26 or later."
+            --notes "Apple Silicon, macOS 26 or later. The installer is unsigned. See the README for installation from source."
+
+      # Verify the exact downloaded package before the maintainer publishes.
+      # Keep the authenticated download separate from the installer.
+      - name: Download and compare the draft assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/draft"
+          pkg="brother-mac-driver-${GITHUB_REF_NAME#v}.pkg"
+          cmp "build/$pkg" "$RUNNER_TEMP/draft/$pkg"
+          cmp build/visit-kit.zip "$RUNNER_TEMP/draft/visit-kit.zip"
+
+      - name: Install the downloaded package and check one page with a local listener
+        run: |
+          sudo installer -pkg "$RUNNER_TEMP/draft/brother-mac-driver-${GITHUB_REF_NAME#v}.pkg" -target /
+          scripts/wait-for-driver.sh present
+          CALIBRATION=1 MODEL=HL-2140-series PPD_SOURCE=installed scripts/test-queue.sh
+          make uninstall
+          scripts/wait-for-driver.sh absent

@@ -39,6 +39,20 @@ If Swift reports an invalid manifest or does not recognise `.v26`, check that yo
 tools are up to date. With Xcode 26 or later installed in Applications, you can select it for
 just this build with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer make install`.
 
+## Check the printer
+
+From the checkout, run `make doctor`. It checks the installed tools and the driver selected
+for the queue, then checks whether the queue accepts jobs. For USB printers it also looks for
+the device. An idle queue can outlive a disconnected printer. If USB is missing, check the
+cable and power, unlock the Mac and allow the accessory when prompted. Network queues are
+checked locally only.
+
+Load plain US Letter paper before running `make test-print`. It submits one greyscale
+calibration page with the selected model's margins. Use `make test-print DRY_RUN=1` to
+check the setup and generate the page without sending it. If several queues use this driver,
+choose one explicitly, for example `make test-print QUEUE=Brother_HL_2140_series`.
+Both commands require a readable queue PPD and ignore the system default printer.
+
 ## Is my printer supported?
 
 Plug the printer in over USB and run:
@@ -127,7 +141,8 @@ The [source installation](#install-from-github) above needs no downloaded packag
 Set `driverVersion` in `Sources/BrotherPDL/PPDGenerator.swift`, merge, then push a tag `v<version>`.
 The release workflow refuses a tag that disagrees with that version, runs the tests and the
 end-to-end check, and opens a **draft** release with the unsigned package and the visit kit
-attached. To ship a signed package instead, build it locally with `scripts/make-pkg.sh` and the
+attached. It downloads the assets, compares them with the build and checks a temporary queue
+using the downloaded installer on the hosted runner. To ship a signed package instead, build it locally with `scripts/make-pkg.sh` and the
 signing variables, and swap it into the draft before publishing.
 
 ## Licence

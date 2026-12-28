@@ -12,3 +12,7 @@ uninstall:
 
 test:
 	./scripts/as-user.sh swift test
+
+.PHONY: doctor test-print
+doctor test-print:
+	./scripts/printer.sh $@
