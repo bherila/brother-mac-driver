@@ -1,0 +1,13 @@
+**[Download the macOS installer (.pkg)](https://github.com/@REPO@/releases/download/v@VERSION@/brother-mac-driver-@VERSION@.pkg)**
+
+For **Apple Silicon Macs running macOS 26 or later**. You need an administrator account. No Xcode, Command Line Tools or source checkout required.
+
+1. Double-click the package. It is unsigned and has not been notarised. If macOS cannot verify the developer, check that you trust the download, then use **System Settings → Privacy & Security → Open Anyway** if offered. [Apple’s guidance](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac)
+2. Follow Installer, then connect your printer and allow USB access if prompted.
+3. In **Printers & Scanners**, add the printer. Under **Use → Select Software…**, choose your model labelled **brother-mac-driver**. Existing queues stay unchanged.
+
+One HL-2140 has printed a 600 dpi Letter calibration page over USB. Colour models still need hardware testing.
+
+[Supported models, diagnostics and removal](https://github.com/@REPO@/tree/v@VERSION@#install-from-github) · [Source code](https://github.com/@REPO@/tree/v@VERSION@)
+
+Only the .pkg is needed for installation. SHA256SUMS covers both downloads. The optional visit kit is for hardware testing.

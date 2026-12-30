@@ -70,6 +70,13 @@ for ppd in "$work"/ppd/Brother-*.ppd; do
     chmod 0644 "$ppd_dest_dir/$name.gz"
 done
 
+# Keep the helpers together so the same relative paths work in a checkout and in the package.
+helpers="$root/Library/Printers/BrotherOSS/scripts"
+install -d -m 0755 "$helpers"
+for script in printer ppd-identity uninstall as-root; do
+    install -m 0755 "$repo_root/scripts/$script.sh" "$helpers/$script.sh"
+done
+
 # --- component package -------------------------------------------------------
 
 component_pkg="$work/component.pkg"
@@ -84,11 +91,11 @@ sed -e "s/@VERSION@/$version/g" -e "s/@PKG_ID@/$pkg_id/g" -e "s/@COMPONENT_PKG@/
 mkdir -p "$repo_root/build"
 output_pkg="$repo_root/build/brother-mac-driver-$version.pkg"
 if [[ -n "${INSTALLER_IDENTITY:-}" ]]; then
-    productbuild --distribution "$work/distribution.xml" --package-path "$work" \
+    productbuild --distribution "$work/distribution.xml" --package-path "$work" --resources "$repo_root/scripts/pkg/resources" \
         --sign "$INSTALLER_IDENTITY" "$output_pkg" >/dev/null
 else
     echo "no INSTALLER_IDENTITY set; producing an unsigned installer package"
-    productbuild --distribution "$work/distribution.xml" --package-path "$work" "$output_pkg" >/dev/null
+    productbuild --distribution "$work/distribution.xml" --package-path "$work" --resources "$repo_root/scripts/pkg/resources" "$output_pkg" >/dev/null
 fi
 
 if [[ -n "${NOTARY_PROFILE:-}" ]]; then

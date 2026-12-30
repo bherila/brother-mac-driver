@@ -12,6 +12,7 @@
 #   PPD_IDENTITY=best-effort tolerates a queue PPD this user cannot read (see ppd-identity.sh);
 #     the default fails the run instead.
 #   CALIBRATION=1 exercises make doctor and make test-print on the listener.
+#   CALIBRATION=package exercises the helpers shipped in the installer, without make.
 #   Extra arguments are passed straight through to `lp`, so specific PPD options
 #   (e.g. -o BRCompression=DeltaRow) can be exercised.
 set -euo pipefail
@@ -148,7 +149,12 @@ queue_created=1
 "$repo_root/scripts/ppd-identity.sh" "$ppd" "/etc/cups/ppd/$queue.ppd"
 
 expected_pages=2
-if [[ "${CALIBRATION:-}" == 1 ]]; then
+if [[ "${CALIBRATION:-}" == package ]]; then
+    expected_pages=1
+    helper=/Library/Printers/BrotherOSS/scripts/printer.sh
+    QUEUE="$queue" "$helper" doctor
+    QUEUE="$queue" "$helper" test-print
+elif [[ "${CALIBRATION:-}" == 1 ]]; then
     expected_pages=1
     "$repo_root/scripts/printer-test.sh" "$queue"
     make -C "$repo_root" doctor QUEUE="$queue"

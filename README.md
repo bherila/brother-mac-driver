@@ -11,11 +11,50 @@ Written in Swift. Targets Apple Silicon Macs running macOS 26 or later.
 
 ## Install from GitHub
 
-You need an Apple Silicon Mac running macOS 26 or later, Swift 6.2 or later and an administrator
-account. You can build locally without an Apple Developer account or signing certificate.
+**[Download the latest installer](https://github.com/bherila/brother-mac-driver/releases/latest)**
+for Apple Silicon Macs running macOS 26 or later. You need an administrator account.
+No Xcode, Command Line Tools, Homebrew or source checkout required.
 
-If you don't have the developer tools, run `xcode-select --install` in Terminal and wait for the
-installation to finish. Then run these commands in Terminal:
+1. Under **Assets**, download just the file ending in `.pkg`. Double-click it and follow Installer.
+2. Turn on the printer, connect it to the Mac or network and allow USB access if prompted.
+3. Open **System Settings → Printers & Scanners**. To add a printer, click **Add Printer,
+   Scanner or Fax**, then select it. Under **Use → Select Software…**, choose your model
+   labelled **brother-mac-driver** and click **Add**.
+
+The package is unsigned and has not been notarised. If macOS cannot verify the developer,
+first check that you trust the download. After trying to open the package, go to **System
+Settings → Privacy & Security** and choose **Open Anyway** for this package if offered.
+See [Apple’s instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac).
+
+To update, install the newer package. Installer leaves your queues and default printer alone.
+If a queue already uses a different driver, add a queue with this driver to try it.
+
+## Check the printer
+
+The installer includes optional Terminal commands. The first checks the queue without printing.
+The second prints one greyscale calibration page. Load plain US Letter paper first.
+
+```sh
+/Library/Printers/BrotherOSS/scripts/printer.sh doctor
+/Library/Printers/BrotherOSS/scripts/printer.sh test-print
+```
+
+If several queues use the driver, prefix either command with `QUEUE=your_queue_name`.
+Both commands require a readable queue PPD and ignore the system default printer.
+For USB printers, the check also looks for the device. If it is missing, check the cable and power,
+unlock the Mac and allow the accessory when prompted. Network queues are checked locally only.
+
+To remove the packaged driver, run the following command in Terminal, then remove any remaining
+queues for this driver in Printers & Scanners.
+
+```sh
+/Library/Printers/BrotherOSS/scripts/uninstall.sh
+```
+
+## Build from source
+
+For development, use Swift 6.2 or later on an Apple Silicon Mac running macOS 26 or later.
+If needed, run `xcode-select --install` and wait for the developer tools to finish installing.
 
 ```sh
 git clone https://github.com/bherila/brother-mac-driver.git
@@ -24,10 +63,9 @@ make install
 ```
 
 `make install` builds the driver, then asks for administrator access to copy it into
-`/Library/Printers`. It only installs the driver files. Connect the printer and allow the USB
-accessory if prompted. If the printer does not appear in **System Settings → Printers & Scanners**,
-choose **Add Printer**, select your printer and check **Use**. Under **Select Software…**, look
-for your model followed by **brother-mac-driver**.
+`/Library/Printers`. Add the printer as described [above](#install-from-github).
+Use `make doctor` and `make test-print` from the checkout. Specify `QUEUE=name` to select
+a queue or use `make test-print DRY_RUN=1` to check the setup without printing.
 
 - **Build only** — run `make build` or just `make`. You can also run `sudo make install` directly.
   It builds as the user who invoked sudo.
@@ -41,20 +79,6 @@ for your model followed by **brother-mac-driver**.
 If Swift reports an invalid manifest or does not recognise `.v26`, check that your command line
 tools are up to date. With Xcode 26 or later installed in Applications, you can select it for
 just this build with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer make install`.
-
-## Check the printer
-
-From the checkout, run `make doctor`. It checks the installed tools and the driver selected
-for the queue, then checks whether the queue accepts jobs. For USB printers it also looks for
-the device. An idle queue can outlive a disconnected printer. If USB is missing, check the
-cable and power, unlock the Mac and allow the accessory when prompted. Network queues are
-checked locally only.
-
-Load plain US Letter paper before running `make test-print`. It submits one greyscale
-calibration page with the selected model's margins. Use `make test-print DRY_RUN=1` to
-check the setup and generate the page without sending it. If several queues use this driver,
-choose one explicitly, for example `make test-print QUEUE=Brother_HL_2140_series`.
-Both commands require a readable queue PPD and ignore the system default printer.
 
 ## Is my printer supported?
 
@@ -227,14 +251,16 @@ and how to run the unit tests on a machine without macOS.
 
 `scripts/make-pkg.sh` builds a local installer. CI also uploads an unsigned
 `brother-mac-driver-pkg` artifact. macOS may block downloaded unsigned installers.
-The [source installation](#install-from-github) above needs no downloaded package.
+The [source installation](#build-from-source) above needs no downloaded package.
 
 Set `driverVersion` in `Sources/BrotherPDL/PPDGenerator.swift`, merge, then push a tag `v<version>`.
 The release workflow refuses a tag that disagrees with that version, runs the tests and the
-end-to-end check, and opens a **draft** release with the unsigned package and the visit kit
-attached. It downloads the assets, compares them with the build and checks a temporary queue
-using the downloaded installer on the hosted runner. To ship a signed package instead, build it locally with `scripts/make-pkg.sh` and the
-signing variables, and swap it into the draft before publishing.
+end-to-end check, and opens a **draft** release with the unsigned package, visit kit and
+`SHA256SUMS`. It downloads and verifies the assets, installs the downloaded package, tests
+the bundled tools with a temporary queue and uninstalls the driver on the hosted Mac.
+Check that the workflow succeeded before publishing. For a signed release, rebuild the
+package and kit with the signing variables in `scripts/make-pkg.sh`, regenerate the checksums
+and verify the replacement assets before publishing.
 
 ## Licence
 

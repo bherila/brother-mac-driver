@@ -1,11 +1,11 @@
 name: Release
 
-# Pushing a tag vX.Y builds and verifies everything, then opens a DRAFT release with the installer
+# Pushing a version tag builds and verifies everything, then opens a DRAFT release with the installer
 # package and the hardware visit kit attached. Publishing the draft is a deliberate, manual step.
 #
 # The package is unsigned. Signing and notarization need a Developer ID and are done locally with
 # scripts/make-pkg.sh (CODESIGN_IDENTITY, INSTALLER_IDENTITY, NOTARY_PROFILE); a signed package can
-# then be attached to the draft in place of this one.
+# replace this one after rebuilding the kit and checksums.
 
 on:
   push:
@@ -46,13 +46,22 @@ jobs:
       - name: Build the installer package and the visit kit
         run: scripts/make-visit-kit.sh
 
+      - name: Prepare checksums and installation instructions
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          scripts/pkg-test.sh "build/brother-mac-driver-$version.pkg"
+          sed -e "s|@REPO@|$GITHUB_REPOSITORY|g" -e "s/@VERSION@/$version/g" \
+            scripts/pkg/release.md.in >"$RUNNER_TEMP/notes.md"
+          cd build
+          shasum -a 256 "brother-mac-driver-$version.pkg" visit-kit.zip >SHA256SUMS
+
       - name: Open a draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "build/brother-mac-driver-${GITHUB_REF_NAME#v}.pkg" build/visit-kit.zip \
-            --draft --generate-notes --title "brother-mac-driver ${GITHUB_REF_NAME#v}" \
-            --notes "Apple Silicon, macOS 26 or later. The installer is unsigned. See the README for installation from source."
+          gh release create "$GITHUB_REF_NAME" "build/brother-mac-driver-${GITHUB_REF_NAME#v}.pkg" \
+            build/visit-kit.zip build/SHA256SUMS --draft --generate-notes \
+            --title "brother-mac-driver ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
 
       # Verify the exact downloaded package before the maintainer publishes.
       # Keep the authenticated download separate from the installer.
@@ -65,10 +74,9 @@ jobs:
           cmp "build/$pkg" "$RUNNER_TEMP/draft/$pkg"
           cmp build/visit-kit.zip "$RUNNER_TEMP/draft/visit-kit.zip"
 
+          cmp build/SHA256SUMS "$RUNNER_TEMP/draft/SHA256SUMS"
+          cd "$RUNNER_TEMP/draft"
+          shasum -a 256 -c SHA256SUMS
+
       - name: Install the downloaded package and check one page with a local listener
-        run: |
-          sudo installer -pkg "$RUNNER_TEMP/draft/brother-mac-driver-${GITHUB_REF_NAME#v}.pkg" -target /
-          scripts/wait-for-driver.sh present
-          CALIBRATION=1 MODEL=HL-2140-series PPD_SOURCE=installed scripts/test-queue.sh
-          make uninstall
-          scripts/wait-for-driver.sh absent
+        run: scripts/pkg-queue-test.sh "$RUNNER_TEMP/draft/brother-mac-driver-${GITHUB_REF_NAME#v}.pkg"

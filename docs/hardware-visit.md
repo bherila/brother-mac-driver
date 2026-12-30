@@ -20,24 +20,12 @@ alias pxltool=/Library/Printers/BrotherOSS/bin/pxltool
 
 ## 1. Install (prints nothing)
 
-The package is not signed with an Apple Developer ID. macOS refuses such a package when the file
-carries a quarantine mark, which anything downloaded (browser, AirDrop, Messages) gets — and the
-mark survives unzipping and usually survives being copied on to a USB stick or a shared folder. So
-a kit that was downloaded at any point should be expected to be refused once. To see:
+Double-click the `.pkg` in the kit and follow Installer. You need administrator access.
 
-```sh
-xattr -p com.apple.quarantine brother-mac-driver-*.pkg    # prints a value if the file is marked
-```
-
-If it is refused: open System Settings → Privacy & Security, scroll to the message about the
-package, choose "Open Anyway", and open it again. Or install it from Terminal, which is not expected
-to apply that check (not yet tried on macOS 26; "Open Anyway" is the fallback):
-
-```sh
-sudo installer -pkg brother-mac-driver-*.pkg -target /
-```
-
-Either way it asks for an administrator password, and installs only into `/Library/Printers`.
+The package is unsigned and has not been notarised. If macOS cannot verify the developer,
+first check that you trust the download. After trying to open the package, go to **System
+Settings → Privacy & Security** and choose **Open Anyway** for this package if offered.
+See [Apple’s instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac).
 
 ## 2. What is this printer? (prints nothing)
 
