@@ -6,10 +6,10 @@ set -euo pipefail
 export LC_ALL=C CUPS_SERVER=/private/var/run/cupsd
 cd "$(dirname "$0")/.."
 fail() { echo "$*" >&2; exit 1; }
-case "${1:-}" in doctor|test-print) mode=$1 ;; *) fail "Use make doctor or make test-print." ;; esac
+case "${1:-}" in doctor|test-print) mode=$1 ;; *) fail "Run $0 doctor or $0 test-print." ;; esac
 tool=/Library/Printers/BrotherOSS/bin/pxltool
 filter=/Library/Printers/BrotherOSS/filter/rastertobrother
-[[ -x "$tool" && -x "$filter" ]] || fail "Driver files missing. Run make install first."
+[[ -x "$tool" && -x "$filter" ]] || fail "Driver files missing. Install the driver package first."
 echo "Installed filter and pxltool found."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -37,7 +37,7 @@ while read -r device for_word dest uri; do
     done
 done <<<"$listing"
 (( count > 0 )) || fail "No matching readable driver queue. In Printers & Scanners select this driver for your model."
-(( count == 1 )) || fail "Choose one of the listed queues with make $mode QUEUE=name."
+(( count == 1 )) || fail "Choose one of the listed queues with QUEUE=name $0 $mode."
 state=$(lpstat -p "$queue") || fail "Cannot read printer state."
 [[ "$state" == "printer $queue "* && "$state" == *" enabled "* && "$state" != *" disabled "* ]] || fail "Queue paused. Resume it in Print Centre."
 accept=$(lpstat -a "$queue") || fail "Cannot check whether the queue accepts jobs."

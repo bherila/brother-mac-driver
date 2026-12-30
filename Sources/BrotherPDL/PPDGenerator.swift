@@ -1,6 +1,6 @@
 /// Generates the PPD for a model. Option keywords here are the ones `rastertobrother` looks up.
 public enum PPDGenerator {
-    public static let driverVersion = "0.1"
+    public static let driverVersion = "0.1.1"
     /// Absolute because `/usr/libexec/cups/filter` is read-only on macOS.
     public static let filterPath = "/Library/Printers/BrotherOSS/filter/rastertobrother"
 

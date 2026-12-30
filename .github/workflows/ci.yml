@@ -77,6 +77,11 @@ jobs:
       - name: Build the hardware visit kit
         run: scripts/make-visit-kit.sh
 
+      - name: Inspect, install, test and remove the packaged driver
+        run: |
+          scripts/pkg-test.sh build/brother-mac-driver-*.pkg
+          scripts/pkg-queue-test.sh build/brother-mac-driver-*.pkg
+
       - uses: actions/upload-artifact@v7
         with:
           name: brother-mac-driver-pkg

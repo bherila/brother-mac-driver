@@ -53,16 +53,13 @@ alias pxltool=/Library/Printers/BrotherOSS/bin/pxltool
 
 ## 1. Install (prints nothing)
 
-The package is not signed with an Apple Developer ID, so a downloaded kit is likely to be refused
-once. Install from Terminal:
+Double-click the `.pkg` in the kit and follow Installer. You need administrator access.
 
-```sh
-sudo installer -pkg brother-mac-driver-*.pkg -target /
-```
-
-If macOS refuses anyway, go to System Settings → Privacy & Security, choose **Open Anyway** for the
-package, and run the command again. Either way, note which route worked: that answers an open item
-in [#15](https://github.com/bherila/brother-mac-driver/issues/15).
+The package is unsigned and has not been notarised. If macOS cannot verify the developer,
+first check that you trust the download. After trying to open the package, go to **System
+Settings → Privacy & Security** and choose **Open Anyway** for this package if offered.
+See [Apple’s instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac).
+Record whether macOS asked for approval in [#15](https://github.com/bherila/brother-mac-driver/issues/15).
 
 ## 2. Free the USB connection (prints nothing)
 
