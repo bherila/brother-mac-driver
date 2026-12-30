@@ -21,7 +21,7 @@ done
 for binary in "$driver/bin/pxltool" "$driver/filter/rastertobrother"; do
     test -x "$binary"
     codesign --verify --strict "$binary"
-    lipo -verify_arch arm64 "$binary"
+    lipo "$binary" -verify_arch arm64
     # A Homebrew, Xcode or checkout library might be present on the build Mac only.
     otool -L "$binary" | awk '
         NR > 1 && $1 !~ /^\/(System\/Library|usr\/lib)\// { print "External library:", $1; bad=1 }
